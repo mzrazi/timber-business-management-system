@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
 import { hashPassword, verifyPassword } from '@/lib/auth/password';
 import {
   createSessionToken,
@@ -6,14 +6,17 @@ import {
   SESSION_COOKIE_NAME,
 } from '@/lib/auth/session';
 import { LoginSchema } from '@/validators/auth.schema';
-import { DEFAULT_ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD } from '@/lib/auth/seed';
+
+beforeAll(() => {
+  process.env.AUTH_SECRET = 'vitest-only-secret-key-with-more-than-32-bytes';
+});
 
 describe('Step 2 Authentication & Session Flow Tests', () => {
-  const seedUsername = DEFAULT_ADMIN_USERNAME;
-  const seedPassword = DEFAULT_ADMIN_PASSWORD;
+  const seedUsername = 'test-owner';
+  const seedPassword = 'test-only-password-2026';
   let hashedPassword = '';
 
-  it('1. Secure Password Hashing: Hashes default business password using bcrypt with salt rounds', async () => {
+  it('1. Secure Password Hashing: Hashes the configured test password using bcrypt with salt rounds', async () => {
     hashedPassword = await hashPassword(seedPassword);
     expect(hashedPassword).toBeDefined();
     expect(hashedPassword).not.toBe(seedPassword);
@@ -56,7 +59,7 @@ describe('Step 2 Authentication & Session Flow Tests', () => {
   });
 
   it('6. Login Form Validation: Validates strict input requirements', () => {
-    const valid = LoginSchema.safeParse({ username: 'admin', password: 'timber_admin_2026' });
+    const valid = LoginSchema.safeParse({ username: 'test-owner', password: 'test-only-password-2026' });
     expect(valid.success).toBe(true);
 
     const empty = LoginSchema.safeParse({ username: '', password: '' });

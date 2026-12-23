@@ -2,9 +2,6 @@ import { connectToDatabase } from '@/lib/db/connection';
 import User from '@/models/User';
 import { hashPassword } from '@/lib/auth/password';
 
-export const DEFAULT_ADMIN_USERNAME = 'admin';
-export const DEFAULT_ADMIN_PASSWORD = 'timber_admin_2026';
-
 /**
  * Ensures at least one initial shared business account exists in the database.
  * If no users exist, seeds the default business login.
@@ -14,14 +11,19 @@ export async function ensureDefaultUser() {
 
   const userCount = await User.countDocuments();
   if (userCount === 0) {
-    const passwordHash = await hashPassword(DEFAULT_ADMIN_PASSWORD);
+    const username = process.env.INITIAL_ADMIN_USERNAME?.trim().toLowerCase();
+    const password = process.env.INITIAL_ADMIN_PASSWORD;
+    if (!username || !password) {
+      throw new Error('Initial business login is not configured. Set INITIAL_ADMIN_USERNAME and INITIAL_ADMIN_PASSWORD before first login.');
+    }
+    const passwordHash = await hashPassword(password);
     await User.create({
       name: 'Timber Business Owner',
-      username: DEFAULT_ADMIN_USERNAME,
+      username,
       passwordHash,
       role: 'owner',
       isActive: true,
     });
-    console.log(`[AUTH SEED] Initial business account created: username="${DEFAULT_ADMIN_USERNAME}"`);
+    console.info('[AUTH SEED] Initial business account created.');
   }
 }

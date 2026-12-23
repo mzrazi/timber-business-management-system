@@ -1,7 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeAll } from 'vitest';
 import { hashPassword, verifyPassword } from './password';
 import { createSessionToken, verifySessionToken } from './session';
 import { LoginSchema } from '@/validators/auth.schema';
+
+beforeAll(() => {
+  process.env.AUTH_SECRET = 'vitest-only-secret-key-with-more-than-32-bytes';
+});
 
 describe('Authentication Module Tests', () => {
   describe('Password Hashing & Verification', () => {

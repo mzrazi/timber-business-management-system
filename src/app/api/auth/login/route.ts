@@ -26,7 +26,6 @@ export async function POST(request: NextRequest) {
 
     await connectToDatabase();
     await ensureDefaultUser();
-
     const user = await User.findOne({ username: username.toLowerCase() });
 
     if (!user) {

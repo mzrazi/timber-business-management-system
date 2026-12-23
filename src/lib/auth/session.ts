@@ -7,7 +7,12 @@ const SESSION_EXPIRATION = '7d'; // 7 days session
 
 // 256-bit secret key for JWT signing
 function getSecretKey(): Uint8Array {
-  const secret = process.env.AUTH_SECRET || 'default_super_secret_timber_app_key_min_32_bytes';
+  const secret = process.env.AUTH_SECRET || process.env.JWT_SECRET;
+  
+  if (!secret) {
+    throw new Error('AUTH_SECRET must be configured before session authentication can be used.');
+  }
+
   return new TextEncoder().encode(secret);
 }
 
@@ -63,23 +68,15 @@ export async function setSessionCookie(token: string): Promise<void> {
  */
 export async function clearSessionCookie(): Promise<void> {
   const cookieStore = await cookies();
-  cookieStore.set(SESSION_COOKIE_NAME, '', {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/',
-    maxAge: 0,
-  });
+  cookieStore.delete(SESSION_COOKIE_NAME);
 }
 
 /**
- * Retrieve current user session from cookies (Server Components / Server Actions)
+ * Extract and verify current session from request cookies
  */
 export async function getCurrentSession(): Promise<SessionPayload | null> {
   const cookieStore = await cookies();
-  const sessionCookie = cookieStore.get(SESSION_COOKIE_NAME);
-  if (!sessionCookie?.value) {
-    return null;
-  }
-  return verifySessionToken(sessionCookie.value);
+  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  if (!token) return null;
+  return verifySessionToken(token);
 }
