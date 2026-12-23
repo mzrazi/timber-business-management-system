@@ -12,12 +12,29 @@ import {
   ArrowRight,
   PlusCircle,
   TrendingUp,
+  Clock,
+  AlertTriangle,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { getCurrentSession } from '@/lib/auth/session';
+import { getDashboardSummary } from '@/services/reportService';
+import { formatCurrency, formatVolume } from '@/lib/utils';
 
 export default async function DashboardPage() {
-  const session = await getCurrentSession();
+  const [session, summary] = await Promise.all([
+    getCurrentSession(),
+    getDashboardSummary().catch(() => ({
+      todayRevenue: 0,
+      monthRevenue: 0,
+      totalReceivables: 0,
+      totalStockPieces: 0,
+      totalVolumeCft: 0,
+      totalVolumeCbm: 0,
+      lowStockCount: 0,
+      activeCustomersCount: 0,
+      totalSalesCount: 0,
+    })),
+  ]);
 
   const quickActions = [
     {
@@ -67,13 +84,105 @@ export default async function DashboardPage() {
             <span>Business Portal Active</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-            Welcome, {session?.name || 'Partner'}
+            Welcome, {session?.name || 'Timber Partner'}
           </h1>
           <p className="text-stone-300 text-sm sm:text-base mt-2 leading-relaxed">
-            Manage your Kerala timber inventory, track cut timber & log volumes, generate GST invoices, and maintain customer payment ledgers.
+            Manage Kerala timber inventory, calculate wood volumes in CFT, generate GST tax invoices, and track customer receivables.
           </p>
         </div>
       </div>
+
+      {/* Live Business KPI Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Today's Sales */}
+        <Card className="bg-white border-stone-200">
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider">
+                Today&apos;s Revenue
+              </p>
+              <h3 className="text-2xl font-bold text-stone-900 mt-1">
+                {formatCurrency(summary.todayRevenue)}
+              </h3>
+              <p className="text-[10px] text-stone-400 mt-0.5">Billed today</p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center">
+              <ShoppingCart className="w-5 h-5" />
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* This Month's Revenue */}
+        <Card className="bg-white border-stone-200">
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider">
+                Month&apos;s Invoiced
+              </p>
+              <h3 className="text-2xl font-bold text-emerald-800 mt-1">
+                {formatCurrency(summary.monthRevenue)}
+              </h3>
+              <p className="text-[10px] text-stone-400 mt-0.5">Current month sales</p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center">
+              <TrendingUp className="w-5 h-5" />
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Outstanding Dues */}
+        <Card className="bg-white border-amber-300 bg-amber-50/40">
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-semibold text-amber-800 uppercase tracking-wider">
+                Customer Dues
+              </p>
+              <h3 className="text-2xl font-black text-red-700 mt-1">
+                {formatCurrency(summary.totalReceivables)}
+              </h3>
+              <p className="text-[10px] text-amber-900 mt-0.5">Pending receivables</p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-amber-200/80 text-amber-900 flex items-center justify-center">
+              <Clock className="w-5 h-5" />
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Timber Stock Volume */}
+        <Card className="bg-white border-stone-200">
+          <CardContent className="p-4 flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-semibold text-stone-500 uppercase tracking-wider">
+                Yard Timber Stock
+              </p>
+              <h3 className="text-2xl font-bold text-stone-900 mt-1">
+                {summary.totalStockPieces} <span className="text-xs font-normal text-stone-500">pcs</span>
+              </h3>
+              <p className="text-[10px] text-stone-400 mt-0.5">
+                {formatVolume(summary.totalVolumeCft, 'CFT')} · {formatVolume(summary.totalVolumeCbm, 'CBM')}
+              </p>
+            </div>
+            <div className="w-10 h-10 rounded-xl bg-stone-100 text-stone-800 flex items-center justify-center">
+              <Package className="w-5 h-5" />
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Low Stock Warning if any */}
+      {summary.lowStockCount > 0 && (
+        <div className="p-4 bg-amber-50 border border-amber-300 text-amber-900 rounded-xl text-xs flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>
+              <strong className="font-bold">{summary.lowStockCount} wood item(s)</strong> are currently at or below their low-stock threshold in the yard.
+            </span>
+          </div>
+          <Link href="/inventory" className="font-bold underline text-amber-800 hover:text-amber-950">
+            View Inventory →
+          </Link>
+        </div>
+      )}
 
       {/* Quick Action Cards */}
       <div>

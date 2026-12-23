@@ -24,11 +24,11 @@ export interface IBusinessSettings extends Document {
   defaultGstRate: number;        // Default 18 (TO_BE_CONFIRMED)
   
   bankDetails?: {
-    bankName: string;
-    accountName: string;
-    accountNumber: string;
-    ifscCode: string;
-    branchName: string;
+    bankName?: string;
+    accountName?: string;
+    accountNumber?: string;
+    ifscCode?: string;
+    branchName?: string;
     upiId?: string;
   };
   

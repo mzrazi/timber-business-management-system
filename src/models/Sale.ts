@@ -38,6 +38,31 @@ export interface ISale extends Document {
     gstin?: string;
   };
 
+  // Historical snapshot of business profile & optional banking at time of invoice creation
+  businessSnapshot?: {
+    businessName?: string;
+    tagline?: string;
+    address?: {
+      line1?: string;
+      city?: string;
+      state?: string;
+      stateCode?: string;
+      pincode?: string;
+    };
+    phone?: string;
+    gstin?: string;
+    pan?: string;
+    bankDetails?: {
+      bankName?: string;
+      accountName?: string;
+      accountNumber?: string;
+      ifscCode?: string;
+      branchName?: string;
+      upiId?: string;
+    };
+    termsAndConditions?: string[];
+  };
+
   saleDate: Date;
   items: ISaleItem[];
   
@@ -99,6 +124,7 @@ const SaleSchema = new Schema<ISale>(
       unique: true,
       trim: true,
       uppercase: true,
+      index: true,
     },
     customerId: {
       type: Schema.Types.ObjectId,
@@ -117,6 +143,29 @@ const SaleSchema = new Schema<ISale>(
         pincode: { type: String },
       },
       gstin: { type: String },
+    },
+    businessSnapshot: {
+      businessName: { type: String },
+      tagline: { type: String },
+      address: {
+        line1: { type: String },
+        city: { type: String },
+        state: { type: String },
+        stateCode: { type: String },
+        pincode: { type: String },
+      },
+      phone: { type: String },
+      gstin: { type: String },
+      pan: { type: String },
+      bankDetails: {
+        bankName: { type: String },
+        accountName: { type: String },
+        accountNumber: { type: String },
+        ifscCode: { type: String },
+        branchName: { type: String },
+        upiId: { type: String },
+      },
+      termsAndConditions: { type: [String] },
     },
     saleDate: {
       type: Date,
@@ -155,6 +204,7 @@ const SaleSchema = new Schema<ISale>(
       type: String,
       enum: ['CONFIRMED', 'CANCELLED'],
       default: 'CONFIRMED',
+      index: true,
     },
     createdBy: {
       type: Schema.Types.ObjectId,
@@ -168,6 +218,7 @@ const SaleSchema = new Schema<ISale>(
 
 SaleSchema.index({ saleDate: -1, paymentStatus: 1 });
 SaleSchema.index({ customerId: 1, saleDate: -1 });
+SaleSchema.index({ status: 1, saleDate: -1 });
 
 export const Sale: Model<ISale> =
   mongoose.models.Sale || mongoose.model<ISale>('Sale', SaleSchema);
