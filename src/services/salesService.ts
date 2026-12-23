@@ -8,6 +8,7 @@ import Payment from '@/models/Payment';
 import { calculateLineGst, calculateInvoiceTotals } from '@/lib/calculations/gst';
 import { CreateSaleInput } from '@/validators/sale.schema';
 import mongoose from 'mongoose';
+import { getNextSequenceValue } from '@/models/Counter';
 
 export interface SalesFilterOptions {
   customerId?: string;
@@ -20,34 +21,37 @@ export interface SalesFilterOptions {
 /**
  * Ensures business settings exist and returns the next formatted invoice number
  */
-async function getNextInvoiceNumber(): Promise<string> {
-  let settings = await BusinessSettings.findOne();
+async function getNextInvoiceNumber(session: mongoose.ClientSession): Promise<string> {
+  let settings = await BusinessSettings.findOne().session(session);
   if (!settings) {
-    settings = await BusinessSettings.create({
+    [settings] = await BusinessSettings.create([{
       businessName: 'Timber Traders',
       invoicePrefix: 'INV-',
       nextInvoiceNumber: 1,
       defaultGstRate: 18,
-    });
+    }], { session });
   }
 
   const prefix = settings.invoicePrefix || 'INV-';
-  const seq = settings.nextInvoiceNumber || 1;
-  const formattedNumber = `${prefix}${seq.toString().padStart(4, '0')}`;
-
-  // Increment counter atomically
-  settings.nextInvoiceNumber = seq + 1;
-  await settings.save();
-
-  return formattedNumber;
+  const legacy = await Sale.find({ invoiceNumber: new RegExp(`^${prefix}\\d+$`) }).select('invoiceNumber').session(session).lean();
+  const highestExisting = legacy.reduce((max, sale) => Math.max(max, Number(sale.invoiceNumber.slice(prefix.length)) || 0), 0);
+  const { rawNumber, formatted } = await getNextSequenceValue('invoice_number', {
+    prefix,
+    initialValue: Math.max(settings.nextInvoiceNumber || 1, highestExisting + 1),
+    session,
+  });
+  settings.nextInvoiceNumber = rawNumber + 1;
+  await settings.save({ session });
+  return formatted;
 }
 
 /**
  * Ensures sequential payment number generation
  */
-async function getNextPaymentNumber(): Promise<string> {
-  const count = await Payment.countDocuments();
-  return `PAY-${(count + 1).toString().padStart(4, '0')}`;
+async function getNextPaymentNumber(session: mongoose.ClientSession): Promise<string> {
+  const payments = await Payment.find({ paymentNumber: /^PAY-\d+$/ }).select('paymentNumber').session(session).lean();
+  const highest = payments.reduce((max, payment) => Math.max(max, Number(payment.paymentNumber.slice(4)) || 0), 0);
+  return (await getNextSequenceValue('payment_number', { prefix: 'PAY-', initialValue: highest + 1, session })).formatted;
 }
 
 /**
@@ -56,18 +60,22 @@ async function getNextPaymentNumber(): Promise<string> {
  */
 export async function createSale(input: CreateSaleInput, userId?: string): Promise<ISale> {
   await connectToDatabase();
+  const session = await mongoose.startSession();
+  let createdSale: ISale | null = null;
+  try {
+    await session.withTransaction(async () => {
 
   // 1. Verify Customer
-  const customer = await Customer.findById(input.customerId);
+  const customer = await Customer.findById(input.customerId).session(session);
   if (!customer) {
     throw new Error('Customer not found');
   }
 
   // 2. Validate Stock Availability & Prepare Line Items
-  const preparedItems: any[] = [];
+  const preparedItems: Array<{ invItem: mongoose.Types.ObjectId; saleItemData: Record<string, any> }> = [];
 
   for (const itemInput of input.items) {
-    const invItem = await InventoryItem.findById(itemInput.itemId);
+    const invItem = await InventoryItem.findById(itemInput.itemId).session(session);
     if (!invItem || !invItem.isActive) {
       throw new Error(`Inventory item "${itemInput.itemId}" not found or inactive`);
     }
@@ -107,7 +115,7 @@ export async function createSale(input: CreateSaleInput, userId?: string): Promi
     });
 
     preparedItems.push({
-      invItem,
+      invItem: invItem._id,
       saleItemData: {
         itemId: invItem._id,
         timberType: invItem.timberType,
@@ -139,26 +147,35 @@ export async function createSale(input: CreateSaleInput, userId?: string): Promi
     taxType: input.taxType,
     paidAmount: input.initialPaymentAmount || 0,
   });
+  if (totals.paidAmount > totals.grandTotalAmount) {
+    throw new Error('Initial payment exceeds the invoice total');
+  }
 
   // 4. Generate sequential Invoice Number
-  const invoiceNumber = await getNextInvoiceNumber();
+  const invoiceNumber = await getNextInvoiceNumber(session);
+  const settings = await BusinessSettings.findOne().session(session);
 
   // 5. Deduct Inventory & Create Immutable Audit Transactions
   for (const prep of preparedItems) {
-    const { invItem, saleItemData } = prep;
+    const { saleItemData } = prep;
+    const invItem = await InventoryItem.findOneAndUpdate(
+      { _id: prep.invItem, isActive: true, quantity: { $gte: saleItemData.quantity } },
+      { $inc: { quantity: -saleItemData.quantity, totalVolume: -saleItemData.totalVolume } },
+      { new: false, session }
+    );
+    if (!invItem) throw new Error(`Insufficient stock for inventory item ${prep.invItem}`);
     const quantityBefore = invItem.quantity;
     const quantityAfter = quantityBefore - saleItemData.quantity;
     const volumeBefore = invItem.totalVolume;
     const volumeAfter = Number((quantityAfter * invItem.unitVolume).toFixed(3));
 
     // Update inventory item
-    invItem.quantity = quantityAfter;
-    invItem.totalVolume = volumeAfter;
-    await invItem.save();
+    const updatedVolume = Number((quantityAfter * invItem.unitVolume).toFixed(3));
+    await InventoryItem.updateOne({ _id: prep.invItem }, { $set: { totalVolume: updatedVolume } }, { session });
 
     // Create immutable audit transaction
-    await InventoryTransaction.create({
-      itemId: invItem._id,
+    await InventoryTransaction.create([{
+      itemId: prep.invItem,
       transactionType: 'SALE',
       quantityChange: -saleItemData.quantity,
       volumeChange: -saleItemData.totalVolume,
@@ -170,13 +187,23 @@ export async function createSale(input: CreateSaleInput, userId?: string): Promi
       unitRate: saleItemData.unitRate,
       reason: `Sold on invoice ${invoiceNumber}`,
       createdBy: userId ? new mongoose.Types.ObjectId(userId) : undefined,
-    });
+    }], { session });
   }
 
   // 6. Create the Sale Record with historical customer snapshot
-  const sale = await Sale.create({
+  const [sale] = await Sale.create([{
     invoiceNumber,
     customerId: customer._id,
+    businessSnapshot: settings ? {
+      businessName: settings.businessName,
+      tagline: settings.tagline,
+      address: settings.address,
+      phone: settings.phone,
+      gstin: settings.gstin,
+      pan: settings.pan,
+      bankDetails: settings.bankDetails,
+      termsAndConditions: settings.termsAndConditions,
+    } : undefined,
     customerSnapshot: {
       name: customer.name,
       phone: customer.phone,
@@ -199,12 +226,12 @@ export async function createSale(input: CreateSaleInput, userId?: string): Promi
     notes: input.notes,
     status: 'CONFIRMED',
     createdBy: userId ? new mongoose.Types.ObjectId(userId) : undefined,
-  });
+  }], { session });
 
   // 7. If initial payment was made at sale checkout, create Payment record
   if (totals.paidAmount > 0) {
-    const paymentNumber = await getNextPaymentNumber();
-    await Payment.create({
+    const paymentNumber = await getNextPaymentNumber(session);
+    await Payment.create([{
       paymentNumber,
       customerId: customer._id,
       saleId: sale._id,
@@ -215,10 +242,16 @@ export async function createSale(input: CreateSaleInput, userId?: string): Promi
       referenceNumber: input.paymentReference,
       notes: `Initial checkout payment for invoice ${sale.invoiceNumber}`,
       createdBy: userId ? new mongoose.Types.ObjectId(userId) : undefined,
-    });
+    }], { session });
   }
 
-  return sale;
+      createdSale = sale;
+    });
+    if (!createdSale) throw new Error('Sale transaction did not produce a result');
+    return createdSale;
+  } finally {
+    await session.endSession();
+  }
 }
 
 /**
@@ -279,3 +312,4 @@ export async function getSaleById(saleId: string) {
 
   return { sale, payments };
 }
+

@@ -4,6 +4,7 @@ import Customer from '@/models/Customer';
 import Sale from '@/models/Sale';
 import { RecordPaymentInput } from '@/validators/payment.schema';
 import mongoose from 'mongoose';
+import { getNextSequenceValue } from '@/models/Counter';
 
 export interface PaymentFilterOptions {
   customerId?: string;
@@ -17,9 +18,10 @@ export interface PaymentFilterOptions {
 /**
  * Generates sequential payment number
  */
-async function getNextPaymentNumber(): Promise<string> {
-  const count = await Payment.countDocuments();
-  return `PAY-${(count + 1).toString().padStart(4, '0')}`;
+async function getNextPaymentNumber(session: mongoose.ClientSession): Promise<string> {
+  const payments = await Payment.find({ paymentNumber: /^PAY-\d+$/ }).select('paymentNumber').session(session).lean();
+  const highest = payments.reduce((max, payment) => Math.max(max, Number(payment.paymentNumber.slice(4)) || 0), 0);
+  return (await getNextSequenceValue('payment_number', { prefix: 'PAY-', initialValue: highest + 1, session })).formatted;
 }
 
 /**
@@ -30,39 +32,51 @@ export async function recordPayment(
   userId?: string
 ): Promise<IPayment> {
   await connectToDatabase();
-
-  const customer = await Customer.findById(input.customerId);
+  const session = await mongoose.startSession();
+  let createdPayment: IPayment | null = null;
+  try {
+    await session.withTransaction(async () => {
+  const customer = await Customer.findById(input.customerId).session(session);
   if (!customer) {
     throw new Error('Customer not found');
   }
+  if (!input.saleId) throw new Error('Payment must be allocated to an invoice');
 
   let invoiceNumberSnapshot: string | undefined = undefined;
 
   // If payment is linked to a specific Sale/Invoice
-  if (input.saleId && mongoose.Types.ObjectId.isValid(input.saleId)) {
-    const sale = await Sale.findById(input.saleId);
+  if (input.saleId) {
+    if (!mongoose.Types.ObjectId.isValid(input.saleId)) throw new Error('Invalid linked sale ID');
+    const sale = await Sale.findById(input.saleId).session(session);
     if (!sale) {
       throw new Error('Linked sale invoice not found');
+    }
+    if (sale.customerId.toString() !== customer._id.toString()) {
+      throw new Error('Payment customer must match the linked sale customer');
+    }
+    if (input.amount > sale.balanceDueAmount) {
+      throw new Error('Payment amount exceeds the outstanding invoice balance');
     }
 
     invoiceNumberSnapshot = sale.invoiceNumber;
 
-    // Update sale's paid and balance due amounts
-    const newPaidAmount = Number((sale.paidAmount + input.amount).toFixed(2));
-    const newBalanceDue = Number(Math.max(0, sale.grandTotalAmount - newPaidAmount).toFixed(2));
-
-    sale.paidAmount = newPaidAmount;
-    sale.balanceDueAmount = newBalanceDue;
-    sale.paymentStatus = newBalanceDue === 0 ? 'PAID' : 'PARTIALLY_PAID';
-    await sale.save();
+    const update = await Sale.updateOne(
+      { _id: sale._id, customerId: customer._id, balanceDueAmount: { $gte: input.amount }, status: 'CONFIRMED' },
+      {
+        $inc: { paidAmount: input.amount, balanceDueAmount: -input.amount },
+        $set: { paymentStatus: sale.balanceDueAmount === input.amount ? 'PAID' : 'PARTIALLY_PAID' },
+      },
+      { session }
+    );
+    if (update.modifiedCount !== 1) throw new Error('Invoice balance changed; refresh and retry the payment');
   }
 
-  const paymentNumber = await getNextPaymentNumber();
+  const paymentNumber = await getNextPaymentNumber(session);
 
-  const payment = await Payment.create({
+  const [payment] = await Payment.create([{
     paymentNumber,
     customerId: customer._id,
-    saleId: input.saleId && mongoose.Types.ObjectId.isValid(input.saleId) ? new mongoose.Types.ObjectId(input.saleId) : undefined,
+    saleId: input.saleId ? new mongoose.Types.ObjectId(input.saleId) : undefined,
     invoiceNumber: invoiceNumberSnapshot,
     amount: input.amount,
     paymentDate: input.paymentDate ? new Date(input.paymentDate) : new Date(),
@@ -70,9 +84,15 @@ export async function recordPayment(
     referenceNumber: input.referenceNumber?.trim() || undefined,
     notes: input.notes?.trim() || undefined,
     createdBy: userId ? new mongoose.Types.ObjectId(userId) : undefined,
-  });
+  }], { session });
 
-  return payment;
+      createdPayment = payment;
+    });
+    if (!createdPayment) throw new Error('Payment transaction did not produce a result');
+    return createdPayment;
+  } finally {
+    await session.endSession();
+  }
 }
 
 /**

@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const RecordPaymentSchema = z.object({
   customerId: z.string().min(1, 'Customer is required'),
-  saleId: z.string().optional().or(z.literal('')),
+  saleId: z.string().min(1, 'Select an invoice for this payment'),
   amount: z.number().positive('Payment amount must be greater than ₹0'),
   paymentDate: z.string().optional(),
   paymentMode: z

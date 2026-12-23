@@ -47,6 +47,10 @@ export function PaymentRecordModal({
     setError(null);
 
     const amountNum = parseFloat(amount);
+    if (!saleId) {
+      setError('Select an invoice before recording a payment.');
+      return;
+    }
     if (!amountNum || amountNum <= 0) {
       setError('Please enter a valid payment amount greater than ₹0.');
       return;
@@ -60,7 +64,7 @@ export function PaymentRecordModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           customerId: customer._id,
-          saleId: saleId || undefined,
+          saleId,
           amount: amountNum,
           paymentMode,
           referenceNumber: referenceNumber.trim() || undefined,
@@ -121,7 +125,7 @@ export function PaymentRecordModal({
           <div className="p-3 bg-stone-100 rounded-xl border border-stone-200 flex items-center justify-between text-xs">
             <div>
               <span className="text-stone-500 block">
-                {invoiceNumber ? `Target Invoice: ${invoiceNumber}` : 'General Customer Account'}
+                {invoiceNumber ? `Target Invoice: ${invoiceNumber}` : 'Invoice required'}
               </span>
               <span className="font-semibold text-stone-800">
                 {invoiceDueAmount !== undefined

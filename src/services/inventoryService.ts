@@ -24,7 +24,7 @@ export async function createInventoryItem(
 
   // 1. Calculate unit volume using dedicated pure calculation services
   let unitVolume = 0;
-  const volumeUnit = input.timberType === 'RAW_LOG' ? 'CFT' : 'CFT'; // Default to CFT for Kerala trade
+  const volumeUnit = input.timberType === 'RAW_LOG' ? 'CBM' : 'CFT';
 
   if (input.timberType === 'CUT_TIMBER' && input.cutDimensions) {
     const calc = calculateCutTimberVolume({
@@ -44,14 +44,18 @@ export async function createInventoryItem(
       quantity: 1,
       formula: 'HOPPUS_QUARTER_GIRTH',
     });
-    unitVolume = calc.unitVolumeCft;
+    unitVolume = calc.unitVolumeCbm;
   }
 
   const initialQty = input.initialQuantity || 0;
   const totalVolume = Number((unitVolume * initialQty).toFixed(3));
 
-  // 2. Create the inventory item
-  const item = await InventoryItem.create({
+  // Keep item creation and its opening ledger entry in one transaction.
+  const session = await mongoose.startSession();
+  let created: { item: IInventoryItem; transaction?: IInventoryTransaction } | null = null;
+  try {
+    await session.withTransaction(async () => {
+  const [item] = await InventoryItem.create([{
     itemCode: input.itemCode.trim().toUpperCase(),
     timberType: input.timberType,
     woodType: input.woodType.trim(),
@@ -68,12 +72,12 @@ export async function createInventoryItem(
     location: input.location,
     lowStockThreshold: input.lowStockThreshold ?? 5,
     isActive: true,
-  });
+  }], { session });
 
   // 3. Create initial inventory transaction if starting quantity is > 0
   let transaction: IInventoryTransaction | undefined = undefined;
   if (initialQty > 0) {
-    transaction = await InventoryTransaction.create({
+    [transaction] = await InventoryTransaction.create([{
       itemId: item._id,
       transactionType: 'STOCK_IN',
       quantityChange: initialQty,
@@ -86,10 +90,16 @@ export async function createInventoryItem(
       unitRate: input.defaultSellingRate,
       reason: 'Initial stock intake on item creation',
       createdBy: userId ? new mongoose.Types.ObjectId(userId) : undefined,
-    });
+    }], { session });
   }
 
-  return { item, transaction };
+      created = { item, transaction };
+    });
+    if (!created) throw new Error('Inventory transaction did not produce a result');
+    return created;
+  } finally {
+    await session.endSession();
+  }
 }
 
 /**
@@ -156,8 +166,11 @@ export async function getItemTransactions(itemId: string) {
  */
 export async function adjustStock(input: StockAdjustmentInput, userId?: string) {
   await connectToDatabase();
-
-  const item = await InventoryItem.findById(input.itemId);
+  const session = await mongoose.startSession();
+  let result: { item: IInventoryItem; transaction: IInventoryTransaction } | null = null;
+  try {
+    await session.withTransaction(async () => {
+  const item = await InventoryItem.findById(input.itemId).session(session);
   if (!item) {
     throw new Error('Inventory item not found');
   }
@@ -189,13 +202,16 @@ export async function adjustStock(input: StockAdjustmentInput, userId?: string) 
   const volumeChange = Number((signedChange * item.unitVolume).toFixed(3));
   const volumeAfter = Number((quantityAfter * item.unitVolume).toFixed(3));
 
-  // Update item atomically
-  item.quantity = quantityAfter;
-  item.totalVolume = volumeAfter;
-  await item.save();
+  // Conditional update prevents concurrent deductions from crossing below zero.
+  const updated = await InventoryItem.findOneAndUpdate(
+    { _id: item._id, quantity: { $gte: signedChange < 0 ? -signedChange : 0 } },
+    { $inc: { quantity: signedChange }, $set: { totalVolume: volumeAfter } },
+    { new: true, session }
+  );
+  if (!updated) throw new Error('Stock changed during adjustment; refresh and retry');
 
   // Create immutable transaction record
-  const transaction = await InventoryTransaction.create({
+  const [transaction] = await InventoryTransaction.create([{
     itemId: item._id,
     transactionType: input.transactionType,
     quantityChange: signedChange,
@@ -208,7 +224,14 @@ export async function adjustStock(input: StockAdjustmentInput, userId?: string) 
     unitRate: input.unitRate || item.defaultSellingRate,
     reason: input.reason,
     createdBy: userId ? new mongoose.Types.ObjectId(userId) : undefined,
-  });
+  }], { session });
 
-  return { item, transaction };
+      result = { item: updated, transaction };
+    });
+    const completed = result as { item: IInventoryItem; transaction: IInventoryTransaction } | null;
+    if (!completed) throw new Error('Stock adjustment transaction did not produce a result');
+    return completed;
+  } finally {
+    await session.endSession();
+  }
 }
