@@ -1,3 +1,4 @@
+import { publicErrorMessage } from '@/lib/apiErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentSession } from '@/lib/auth/session';
 import { getCustomerById, updateCustomer } from '@/services/customerService';
@@ -21,10 +22,9 @@ export async function GET(
     }
 
     return NextResponse.json({ success: true, customer });
-  } catch (error: any) {
-    console.error('Customer detail GET error:', error);
+  } catch (error) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to fetch customer' },
+      { success: false, error: publicErrorMessage(error, 'Failed to fetch customer') },
       { status: 500 }
     );
   }
@@ -67,10 +67,9 @@ export async function PUT(
       message: 'Customer updated successfully',
       customer,
     });
-  } catch (error: any) {
-    console.error('Customer PUT error:', error);
+  } catch (error) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to update customer' },
+      { success: false, error: publicErrorMessage(error, 'Failed to update customer') },
       { status: 500 }
     );
   }

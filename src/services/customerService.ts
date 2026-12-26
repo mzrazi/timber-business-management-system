@@ -48,12 +48,24 @@ export async function updateCustomer(
     return null;
   }
 
-  const updateData: any = { ...input };
+  const updateData = { ...input };
   if (updateData.name) updateData.name = updateData.name.trim();
   if (updateData.phone) updateData.phone = updateData.phone.trim();
   if (updateData.gstin) updateData.gstin = updateData.gstin.trim().toUpperCase();
+  if (updateData.pan) updateData.pan = updateData.pan.trim().toUpperCase();
 
-  return Customer.findByIdAndUpdate(customerId, updateData, { new: true }).lean();
+  const unset: Record<string, 1> = {};
+  for (const field of ['pan', 'gstin'] as const) {
+    if (updateData[field] === '') {
+      unset[field] = 1;
+      delete updateData[field];
+    }
+  }
+
+  const update = Object.keys(unset).length
+    ? { $set: updateData, $unset: unset }
+    : { $set: updateData };
+  return Customer.findByIdAndUpdate(customerId, update, { returnDocument: 'after', runValidators: true }).lean();
 }
 
 /**
@@ -62,7 +74,7 @@ export async function updateCustomer(
 export async function getCustomers(options: CustomerFilterOptions = {}) {
   await connectToDatabase();
 
-  const query: any = { isActive: true };
+  const query: mongoose.QueryFilter<ICustomer> = { isActive: true };
 
   if (options.search) {
     const searchRegex = new RegExp(options.search.trim(), 'i');

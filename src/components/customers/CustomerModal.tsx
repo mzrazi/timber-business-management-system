@@ -1,70 +1,47 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import type { ApiCustomer } from '@/types/api';
+
+import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Users, X, AlertCircle } from 'lucide-react';
 
 interface CustomerModalProps {
-  customer?: any; // If provided, modal is in Edit mode
+  customer?: ApiCustomer; // If provided, modal is in Edit mode
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: (savedCustomer: any) => void;
+  onSuccess: (savedCustomer: ApiCustomer) => void;
 }
 
-export function CustomerModal({
+export function CustomerModal(props: CustomerModalProps) {
+  if (!props.isOpen) return null;
+  return <CustomerForm key={props.customer?._id || 'new'} {...props} />;
+}
+
+function CustomerForm({
   customer,
   isOpen,
   onClose,
   onSuccess,
 }: CustomerModalProps) {
-  const [name, setName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [secondaryPhone, setSecondaryPhone] = useState('');
-  const [email, setEmail] = useState('');
-  const [street, setStreet] = useState('');
-  const [city, setCity] = useState('');
-  const [state, setState] = useState('Kerala');
-  const [stateCode, setStateCode] = useState('32');
-  const [pincode, setPincode] = useState('');
-  const [gstin, setGstin] = useState('');
-  const [pan, setPan] = useState('');
-  const [notes, setNotes] = useState('');
+  const [name, setName] = useState(customer?.name || '');
+  const [phone, setPhone] = useState(customer?.phone || '');
+  const [secondaryPhone, setSecondaryPhone] = useState(customer?.secondaryPhone || '');
+  const [email, setEmail] = useState(customer?.email || '');
+  const [street, setStreet] = useState(customer?.address?.street || '');
+  const [city, setCity] = useState(customer?.address?.city || '');
+  const [state, setState] = useState(customer?.address?.state || 'Kerala');
+  const [stateCode] = useState(customer?.address?.stateCode || '32');
+  const [pincode, setPincode] = useState(customer?.address?.pincode || '');
+  const [gstin, setGstin] = useState(customer?.gstin || '');
+  const [pan, setPan] = useState(customer?.pan || '');
+  const [notes, setNotes] = useState(customer?.notes || '');
 
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
   const isEdit = !!customer?._id;
-
-  useEffect(() => {
-    if (customer) {
-      setName(customer.name || '');
-      setPhone(customer.phone || '');
-      setSecondaryPhone(customer.secondaryPhone || '');
-      setEmail(customer.email || '');
-      setStreet(customer.address?.street || '');
-      setCity(customer.address?.city || '');
-      setState(customer.address?.state || 'Kerala');
-      setStateCode(customer.address?.stateCode || '32');
-      setPincode(customer.address?.pincode || '');
-      setGstin(customer.gstin || '');
-      setPan(customer.pan || '');
-      setNotes(customer.notes || '');
-    } else {
-      setName('');
-      setPhone('');
-      setSecondaryPhone('');
-      setEmail('');
-      setStreet('');
-      setCity('');
-      setState('Kerala');
-      setStateCode('32');
-      setPincode('');
-      setGstin('');
-      setPan('');
-      setNotes('');
-    }
-  }, [customer, isOpen]);
 
   if (!isOpen) return null;
 
@@ -94,8 +71,8 @@ export function CustomerModal({
         stateCode: stateCode.trim() || '32',
         pincode: pincode.trim() || undefined,
       },
-      gstin: gstin.trim().toUpperCase() || undefined,
-      pan: pan.trim().toUpperCase() || undefined,
+      gstin: gstin.trim().toUpperCase(),
+      pan: pan.trim().toUpperCase(),
       notes: notes.trim() || undefined,
     };
 
@@ -114,14 +91,15 @@ export function CustomerModal({
       const data = await res.json();
 
       if (!res.ok || !data.success) {
-        setError(data.error || 'Failed to save customer.');
+        const details = Object.values(data.details ?? {}).flat().filter((value): value is string => typeof value === 'string');
+        setError(details.join(' ') || data.error || 'Failed to save customer.');
         setIsLoading(false);
         return;
       }
 
       onSuccess(data.customer);
       onClose();
-    } catch (err: any) {
+    } catch {
       setError('Network or server error occurred.');
       setIsLoading(false);
     }

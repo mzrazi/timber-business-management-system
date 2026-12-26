@@ -1,3 +1,4 @@
+import { publicErrorMessage } from '@/lib/apiErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentSession } from '@/lib/auth/session';
 import { createCustomer, getCustomers } from '@/services/customerService';
@@ -16,10 +17,9 @@ export async function GET(request: NextRequest) {
     const customers = await getCustomers({ search });
 
     return NextResponse.json({ success: true, customers });
-  } catch (error: any) {
-    console.error('Customer GET error:', error);
+  } catch (error) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to fetch customers' },
+      { success: false, error: publicErrorMessage(error, 'Failed to fetch customers') },
       { status: 500 }
     );
   }
@@ -56,10 +56,9 @@ export async function POST(request: NextRequest) {
       },
       { status: 201 }
     );
-  } catch (error: any) {
-    console.error('Customer POST error:', error);
+  } catch (error) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to create customer' },
+      { success: false, error: publicErrorMessage(error, 'Failed to create customer') },
       { status: 500 }
     );
   }

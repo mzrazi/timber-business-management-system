@@ -21,7 +21,9 @@ export const CreateCustomerSchema = z.object({
     .regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/, 'Invalid Indian GSTIN format')
     .optional()
     .or(z.literal('')),
-  pan: z.string().trim().toUpperCase().optional().or(z.literal('')),
+  pan: z.string().trim().toUpperCase()
+    .regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/, 'PAN must contain 5 letters, 4 digits and 1 letter')
+    .optional().or(z.literal('')),
   notes: z.string().trim().optional(),
 });
 
