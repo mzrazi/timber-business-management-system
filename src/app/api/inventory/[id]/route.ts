@@ -1,3 +1,4 @@
+import { publicErrorMessage } from '@/lib/apiErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentSession } from '@/lib/auth/session';
 import { getInventoryItemById, getItemTransactions } from '@/services/inventoryService';
@@ -22,10 +23,9 @@ export async function GET(
     const transactions = await getItemTransactions(id);
 
     return NextResponse.json({ success: true, item, transactions });
-  } catch (error: any) {
-    console.error('Inventory item GET error:', error);
+  } catch (error) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to fetch inventory item' },
+      { success: false, error: publicErrorMessage(error, 'Failed to fetch inventory item') },
       { status: 500 }
     );
   }

@@ -1,3 +1,4 @@
+import { publicErrorMessage, apiErrorStatus } from '@/lib/apiErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentSession } from '@/lib/auth/session';
 import { adjustStock } from '@/services/inventoryService';
@@ -40,11 +41,10 @@ export async function POST(
       item: result.item,
       transaction: result.transaction,
     });
-  } catch (error: any) {
-    console.error('Inventory adjust POST error:', error);
+  } catch (error) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to adjust stock' },
-      { status: 400 }
+      { success: false, error: publicErrorMessage(error, 'Failed to adjust stock') },
+      { status: apiErrorStatus(error) }
     );
   }
 }

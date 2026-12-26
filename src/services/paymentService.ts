@@ -5,6 +5,9 @@ import Sale from '@/models/Sale';
 import { RecordPaymentInput } from '@/validators/payment.schema';
 import mongoose from 'mongoose';
 import { getNextSequenceValue } from '@/models/Counter';
+import { BusinessError } from '@/lib/apiErrors';
+import { idempotentTransaction } from '@/lib/idempotency';
+import type { PaymentMode } from '@/types';
 
 export interface PaymentFilterOptions {
   customerId?: string;
@@ -29,33 +32,34 @@ async function getNextPaymentNumber(session: mongoose.ClientSession): Promise<st
  */
 export async function recordPayment(
   input: RecordPaymentInput,
-  userId?: string
+  userId?: string,
+  requestKey?: string | null
 ): Promise<IPayment> {
   await connectToDatabase();
-  const session = await mongoose.startSession();
-  let createdPayment: IPayment | null = null;
-  try {
-    await session.withTransaction(async () => {
+  return idempotentTransaction({
+    operation: 'payment', userId, key: requestKey, payload: input,
+    load: async (id, session) => Payment.findById(id).session(session ?? null),
+    work: async (session) => {
   const customer = await Customer.findById(input.customerId).session(session);
   if (!customer) {
-    throw new Error('Customer not found');
+    throw new BusinessError('Customer not found');
   }
-  if (!input.saleId) throw new Error('Payment must be allocated to an invoice');
+  if (!input.saleId) throw new BusinessError('Payment must be allocated to an invoice');
 
   let invoiceNumberSnapshot: string | undefined = undefined;
 
   // If payment is linked to a specific Sale/Invoice
   if (input.saleId) {
-    if (!mongoose.Types.ObjectId.isValid(input.saleId)) throw new Error('Invalid linked sale ID');
+    if (!mongoose.Types.ObjectId.isValid(input.saleId)) throw new BusinessError('Invalid linked sale ID');
     const sale = await Sale.findById(input.saleId).session(session);
     if (!sale) {
-      throw new Error('Linked sale invoice not found');
+      throw new BusinessError('Linked sale invoice not found');
     }
     if (sale.customerId.toString() !== customer._id.toString()) {
-      throw new Error('Payment customer must match the linked sale customer');
+      throw new BusinessError('Payment customer must match the linked sale customer');
     }
     if (input.amount > sale.balanceDueAmount) {
-      throw new Error('Payment amount exceeds the outstanding invoice balance');
+      throw new BusinessError('Payment amount exceeds the outstanding invoice balance');
     }
 
     invoiceNumberSnapshot = sale.invoiceNumber;
@@ -68,7 +72,7 @@ export async function recordPayment(
       },
       { session }
     );
-    if (update.modifiedCount !== 1) throw new Error('Invoice balance changed; refresh and retry the payment');
+    if (update.modifiedCount !== 1) throw new BusinessError('Invoice balance changed; refresh and retry the payment', 409);
   }
 
   const paymentNumber = await getNextPaymentNumber(session);
@@ -86,13 +90,9 @@ export async function recordPayment(
     createdBy: userId ? new mongoose.Types.ObjectId(userId) : undefined,
   }], { session });
 
-      createdPayment = payment;
-    });
-    if (!createdPayment) throw new Error('Payment transaction did not produce a result');
-    return createdPayment;
-  } finally {
-    await session.endSession();
-  }
+      return payment;
+    },
+  });
 }
 
 /**
@@ -101,7 +101,7 @@ export async function recordPayment(
 export async function getPayments(options: PaymentFilterOptions = {}) {
   await connectToDatabase();
 
-  const query: any = {};
+  const query: mongoose.QueryFilter<IPayment> = {};
 
   if (options.customerId && mongoose.Types.ObjectId.isValid(options.customerId)) {
     query.customerId = options.customerId;
@@ -111,8 +111,8 @@ export async function getPayments(options: PaymentFilterOptions = {}) {
     query.saleId = options.saleId;
   }
 
-  if (options.paymentMode) {
-    query.paymentMode = options.paymentMode;
+  if (options.paymentMode && ['CASH', 'UPI_GPAY_PHONEPE', 'BANK_TRANSFER', 'CHEQUE', 'OTHER'].includes(options.paymentMode)) {
+    query.paymentMode = options.paymentMode as PaymentMode;
   }
 
   if (options.startDate || options.endDate) {

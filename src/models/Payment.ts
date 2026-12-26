@@ -36,7 +36,6 @@ const PaymentSchema = new Schema<IPayment>(
     saleId: {
       type: Schema.Types.ObjectId,
       ref: 'Sale',
-      index: true,
     },
     invoiceNumber: {
       type: String,

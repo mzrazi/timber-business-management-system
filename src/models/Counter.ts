@@ -36,22 +36,18 @@ export async function getNextSequenceValue(
 
   const counter = await Counter.findByIdAndUpdate(
     sequenceName,
-    { $inc: { seq: 1 } },
+    [{ $set: { seq: { $add: [{ $max: [{ $ifNull: ['$seq', 0] }, initialValue - 1] }, 1] } } }],
     {
-      new: true,
+      returnDocument: 'after',
       upsert: true,
-      setDefaultsOnInsert: true,
+      updatePipeline: true,
       session,
     }
   );
 
   // If newly upserted and starting value requested
-  let seq = counter.seq;
-  if (seq < initialValue) {
-    seq = initialValue;
-    counter.seq = seq;
-    await counter.save({ session });
-  }
+  if (!counter) throw new Error('Unable to allocate sequence');
+  const seq = counter.seq;
 
   const formatted = `${prefix}${seq.toString().padStart(padLength, '0')}`;
   return { rawNumber: seq, formatted };

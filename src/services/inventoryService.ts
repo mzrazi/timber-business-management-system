@@ -1,10 +1,12 @@
 import { connectToDatabase } from '@/lib/db/connection';
 import InventoryItem, { IInventoryItem } from '@/models/InventoryItem';
 import InventoryTransaction, { IInventoryTransaction } from '@/models/InventoryTransaction';
+import User from '@/models/User';
 import { calculateCutTimberVolume } from '@/lib/calculations/cutTimber';
 import { calculateRawLogVolume } from '@/lib/calculations/rawLogs';
 import { CreateInventoryItemInput, StockAdjustmentInput } from '@/validators/inventory.schema';
 import mongoose from 'mongoose';
+import { BusinessError } from '@/lib/apiErrors';
 
 export interface InventoryFilterOptions {
   search?: string;
@@ -108,7 +110,7 @@ export async function createInventoryItem(
 export async function getInventoryItems(options: InventoryFilterOptions = {}) {
   await connectToDatabase();
 
-  const query: any = { isActive: true };
+  const query: mongoose.QueryFilter<IInventoryItem> = { isActive: true };
 
   if (options.timberType) {
     query.timberType = options.timberType;
@@ -157,7 +159,7 @@ export async function getItemTransactions(itemId: string) {
 
   return InventoryTransaction.find({ itemId })
     .sort({ createdAt: -1 })
-    .populate('createdBy', 'name username')
+    .populate({ path: 'createdBy', model: User, select: 'name username' })
     .lean();
 }
 
@@ -172,7 +174,7 @@ export async function adjustStock(input: StockAdjustmentInput, userId?: string) 
     await session.withTransaction(async () => {
   const item = await InventoryItem.findById(input.itemId).session(session);
   if (!item) {
-    throw new Error('Inventory item not found');
+    throw new BusinessError('Inventory item not found');
   }
 
   // Determine signed quantity change
@@ -193,7 +195,7 @@ export async function adjustStock(input: StockAdjustmentInput, userId?: string) 
   const quantityAfter = quantityBefore + signedChange;
 
   if (quantityAfter < 0) {
-    throw new Error(
+    throw new BusinessError(
       `Insufficient stock. Current on-hand quantity is ${quantityBefore}, cannot reduce by ${input.quantity}`
     );
   }
@@ -206,9 +208,9 @@ export async function adjustStock(input: StockAdjustmentInput, userId?: string) 
   const updated = await InventoryItem.findOneAndUpdate(
     { _id: item._id, quantity: { $gte: signedChange < 0 ? -signedChange : 0 } },
     { $inc: { quantity: signedChange }, $set: { totalVolume: volumeAfter } },
-    { new: true, session }
+    { returnDocument: 'after', session }
   );
-  if (!updated) throw new Error('Stock changed during adjustment; refresh and retry');
+  if (!updated) throw new BusinessError('Stock changed during adjustment; refresh and retry', 409);
 
   // Create immutable transaction record
   const [transaction] = await InventoryTransaction.create([{

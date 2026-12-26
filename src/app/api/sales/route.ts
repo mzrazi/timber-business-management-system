@@ -1,3 +1,4 @@
+import { publicErrorMessage, apiErrorStatus } from '@/lib/apiErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentSession } from '@/lib/auth/session';
 import { createSale, getSales } from '@/services/salesService';
@@ -27,10 +28,9 @@ export async function GET(request: NextRequest) {
     });
 
     return NextResponse.json({ success: true, sales });
-  } catch (error: any) {
-    console.error('Sales GET error:', error);
+  } catch (error) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to fetch sales' },
+      { success: false, error: publicErrorMessage(error, 'Failed to fetch sales') },
       { status: 500 }
     );
   }
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const sale = await createSale(parseResult.data, session.userId);
+    const sale = await createSale(parseResult.data, session.userId, request.headers.get('Idempotency-Key'));
 
     return NextResponse.json(
       {
@@ -67,11 +67,10 @@ export async function POST(request: NextRequest) {
       },
       { status: 201 }
     );
-  } catch (error: any) {
-    console.error('Sales POST error:', error);
+  } catch (error) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to complete sale' },
-      { status: 400 }
+      { success: false, error: publicErrorMessage(error, 'Failed to complete sale') },
+      { status: apiErrorStatus(error) }
     );
   }
 }

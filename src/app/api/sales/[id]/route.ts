@@ -1,3 +1,4 @@
+import { publicErrorMessage } from '@/lib/apiErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentSession } from '@/lib/auth/session';
 import { getSaleById } from '@/services/salesService';
@@ -24,10 +25,9 @@ export async function GET(
       sale: result.sale,
       payments: result.payments,
     });
-  } catch (error: any) {
-    console.error('Sale detail GET error:', error);
+  } catch (error) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to fetch sale details' },
+      { success: false, error: publicErrorMessage(error, 'Failed to fetch sale details') },
       { status: 500 }
     );
   }

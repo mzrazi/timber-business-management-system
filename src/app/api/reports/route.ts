@@ -1,3 +1,4 @@
+import { publicErrorMessage } from '@/lib/apiErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentSession } from '@/lib/auth/session';
 import {
@@ -43,10 +44,9 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ success: true, data });
       }
     }
-  } catch (error: any) {
-    console.error('Reports API error:', error);
+  } catch (error) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to generate report' },
+      { success: false, error: publicErrorMessage(error, 'Failed to generate report') },
       { status: 500 }
     );
   }

@@ -6,8 +6,9 @@ export interface ISaleItem {
   timberType: TimberType;
   woodType: string;
   itemDescription: string;       // e.g. "Teak Sawn 2.5″ × 4″ × 10′"
-  dimensionsSnapshot: Record<string, any>;
+  dimensionsSnapshot?: Record<string, unknown>;
   unitVolume: number;            // Volume in CFT or m³ per piece
+  volumeUnit?: 'CFT' | 'CBM';
   quantity: number;              // Count of pieces sold
   totalVolume: number;           // quantity * unitVolume
   rateUnit: RateUnit;
@@ -102,6 +103,7 @@ const SaleItemSchema = new Schema<ISaleItem>(
     itemDescription: { type: String, required: true },
     dimensionsSnapshot: { type: Schema.Types.Mixed },
     unitVolume: { type: Number, required: true },
+    volumeUnit: { type: String, enum: ['CFT', 'CBM'] },
     quantity: { type: Number, required: true, min: 1 },
     totalVolume: { type: Number, required: true },
     rateUnit: { type: String, enum: ['PER_CFT', 'PER_PIECE', 'PER_CBM'], required: true },
@@ -176,7 +178,7 @@ const SaleSchema = new Schema<ISale>(
     items: {
       type: [SaleItemSchema],
       required: true,
-      validate: [(val: any[]) => val.length > 0, 'At least one sale item is required'],
+      validate: [(val: ISaleItem[]) => val.length > 0, 'At least one sale item is required'],
     },
     subtotalTaxableAmount: { type: Number, required: true, min: 0 },
     taxType: {

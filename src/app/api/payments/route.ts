@@ -1,3 +1,4 @@
+import { publicErrorMessage, apiErrorStatus } from '@/lib/apiErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentSession } from '@/lib/auth/session';
 import { recordPayment, getPayments } from '@/services/paymentService';
@@ -28,10 +29,9 @@ export async function GET(request: NextRequest) {
     });
 
     return NextResponse.json({ success: true, payments });
-  } catch (error: any) {
-    console.error('Payments GET error:', error);
+  } catch (error) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to fetch payments' },
+      { success: false, error: publicErrorMessage(error, 'Failed to fetch payments') },
       { status: 500 }
     );
   }
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const payment = await recordPayment(parseResult.data, session.userId);
+    const payment = await recordPayment(parseResult.data, session.userId, request.headers.get('Idempotency-Key'));
 
     return NextResponse.json(
       {
@@ -68,11 +68,10 @@ export async function POST(request: NextRequest) {
       },
       { status: 201 }
     );
-  } catch (error: any) {
-    console.error('Payment POST error:', error);
+  } catch (error) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to record payment' },
-      { status: 400 }
+      { success: false, error: publicErrorMessage(error, 'Failed to record payment') },
+      { status: apiErrorStatus(error) }
     );
   }
 }

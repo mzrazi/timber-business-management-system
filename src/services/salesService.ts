@@ -1,5 +1,5 @@
 import { connectToDatabase } from '@/lib/db/connection';
-import Sale, { ISale } from '@/models/Sale';
+import Sale, { ISale, ISaleItem } from '@/models/Sale';
 import Customer from '@/models/Customer';
 import InventoryItem from '@/models/InventoryItem';
 import InventoryTransaction from '@/models/InventoryTransaction';
@@ -9,6 +9,9 @@ import { calculateLineGst, calculateInvoiceTotals } from '@/lib/calculations/gst
 import { CreateSaleInput } from '@/validators/sale.schema';
 import mongoose from 'mongoose';
 import { getNextSequenceValue } from '@/models/Counter';
+import { BusinessError } from '@/lib/apiErrors';
+import { convertVolume } from '@/lib/calculations/volumeUnits';
+import { idempotentTransaction } from '@/lib/idempotency';
 
 export interface SalesFilterOptions {
   customerId?: string;
@@ -25,7 +28,7 @@ async function getNextInvoiceNumber(session: mongoose.ClientSession): Promise<st
   let settings = await BusinessSettings.findOne().session(session);
   if (!settings) {
     [settings] = await BusinessSettings.create([{
-      businessName: 'Timber Traders',
+      businessName: 'Business profile',
       invoicePrefix: 'INV-',
       nextInvoiceNumber: 1,
       defaultGstRate: 18,
@@ -33,7 +36,8 @@ async function getNextInvoiceNumber(session: mongoose.ClientSession): Promise<st
   }
 
   const prefix = settings.invoicePrefix || 'INV-';
-  const legacy = await Sale.find({ invoiceNumber: new RegExp(`^${prefix}\\d+$`) }).select('invoiceNumber').session(session).lean();
+  const escapedPrefix = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const legacy = await Sale.find({ invoiceNumber: new RegExp(`^${escapedPrefix}\\d+$`, 'i') }).select('invoiceNumber').session(session).lean();
   const highestExisting = legacy.reduce((max, sale) => Math.max(max, Number(sale.invoiceNumber.slice(prefix.length)) || 0), 0);
   const { rawNumber, formatted } = await getNextSequenceValue('invoice_number', {
     prefix,
@@ -58,30 +62,30 @@ async function getNextPaymentNumber(session: mongoose.ClientSession): Promise<st
  * Creates a Sale, validates stock, snapshots historical data, updates inventory, 
  * creates inventory audit transactions, and records initial payment if provided.
  */
-export async function createSale(input: CreateSaleInput, userId?: string): Promise<ISale> {
+export async function createSale(input: CreateSaleInput, userId?: string, requestKey?: string | null): Promise<ISale> {
   await connectToDatabase();
-  const session = await mongoose.startSession();
-  let createdSale: ISale | null = null;
-  try {
-    await session.withTransaction(async () => {
+  return idempotentTransaction({
+    operation: 'sale', userId, key: requestKey, payload: input,
+    load: async (id, session) => Sale.findById(id).session(session ?? null),
+    work: async (session) => {
 
   // 1. Verify Customer
   const customer = await Customer.findById(input.customerId).session(session);
   if (!customer) {
-    throw new Error('Customer not found');
+    throw new BusinessError('Customer not found');
   }
 
   // 2. Validate Stock Availability & Prepare Line Items
-  const preparedItems: Array<{ invItem: mongoose.Types.ObjectId; saleItemData: Record<string, any> }> = [];
+  const preparedItems: Array<{ invItem: mongoose.Types.ObjectId; saleItemData: ISaleItem }> = [];
 
   for (const itemInput of input.items) {
     const invItem = await InventoryItem.findById(itemInput.itemId).session(session);
     if (!invItem || !invItem.isActive) {
-      throw new Error(`Inventory item "${itemInput.itemId}" not found or inactive`);
+      throw new BusinessError('Inventory item not found or inactive');
     }
 
     if (invItem.quantity < itemInput.quantity) {
-      throw new Error(
+      throw new BusinessError(
         `Insufficient stock for "${invItem.woodType} (${invItem.itemCode})". Available: ${invItem.quantity} pcs, Requested: ${itemInput.quantity} pcs.`
       );
     }
@@ -100,11 +104,13 @@ export async function createSale(input: CreateSaleInput, userId?: string): Promi
     // Calculate line taxable amount based on rate unit
     let taxableAmount = 0;
     if (invItem.rateUnit === 'PER_CFT') {
-      taxableAmount = Number((totalVolume * itemInput.unitRate).toFixed(2));
+      const cft = convertVolume(totalVolume, invItem.volumeUnit, 'CFT');
+      taxableAmount = Number((cft * itemInput.unitRate).toFixed(2));
     } else if (invItem.rateUnit === 'PER_PIECE') {
       taxableAmount = Number((itemInput.quantity * itemInput.unitRate).toFixed(2));
     } else if (invItem.rateUnit === 'PER_CBM') {
-      taxableAmount = Number((totalVolume * itemInput.unitRate).toFixed(2));
+      const cbm = convertVolume(totalVolume, invItem.volumeUnit, 'CBM');
+      taxableAmount = Number((cbm * itemInput.unitRate).toFixed(2));
     }
 
     // Calculate line GST breakdown
@@ -124,6 +130,7 @@ export async function createSale(input: CreateSaleInput, userId?: string): Promi
         dimensionsSnapshot:
           invItem.timberType === 'CUT_TIMBER' ? invItem.cutDimensions : invItem.logDimensions,
         unitVolume: invItem.unitVolume,
+        volumeUnit: invItem.volumeUnit,
         quantity: itemInput.quantity,
         totalVolume,
         rateUnit: invItem.rateUnit,
@@ -148,12 +155,21 @@ export async function createSale(input: CreateSaleInput, userId?: string): Promi
     paidAmount: input.initialPaymentAmount || 0,
   });
   if (totals.paidAmount > totals.grandTotalAmount) {
-    throw new Error('Initial payment exceeds the invoice total');
+    throw new BusinessError('Initial payment exceeds the invoice total');
   }
 
   // 4. Generate sequential Invoice Number
-  const invoiceNumber = await getNextInvoiceNumber(session);
   const settings = await BusinessSettings.findOne().session(session);
+  if (!settings || settings.businessName === 'Business profile' || !settings.address?.line1 || !settings.phone) {
+    throw new BusinessError('Enter your business name, address and phone in Settings before creating invoices');
+  }
+  if (!settings.gstin || settings.gstin === '32AAAAA0000A1Z5') {
+    throw new BusinessError('Enter your registered GSTIN in Settings. The sample GSTIN cannot be used for invoices.');
+  }
+  if (settings.bankDetails?.accountNumber === '12345678901' || settings.bankDetails?.upiId === 'timbertraders@upi') {
+    throw new BusinessError('Remove or replace the sample bank account and UPI details in Settings before creating invoices');
+  }
+  const invoiceNumber = await getNextInvoiceNumber(session);
 
   // 5. Deduct Inventory & Create Immutable Audit Transactions
   for (const prep of preparedItems) {
@@ -161,9 +177,9 @@ export async function createSale(input: CreateSaleInput, userId?: string): Promi
     const invItem = await InventoryItem.findOneAndUpdate(
       { _id: prep.invItem, isActive: true, quantity: { $gte: saleItemData.quantity } },
       { $inc: { quantity: -saleItemData.quantity, totalVolume: -saleItemData.totalVolume } },
-      { new: false, session }
+      { returnDocument: 'before', session }
     );
-    if (!invItem) throw new Error(`Insufficient stock for inventory item ${prep.invItem}`);
+    if (!invItem) throw new BusinessError('Stock changed; refresh and retry the sale', 409);
     const quantityBefore = invItem.quantity;
     const quantityAfter = quantityBefore - saleItemData.quantity;
     const volumeBefore = invItem.totalVolume;
@@ -245,13 +261,9 @@ export async function createSale(input: CreateSaleInput, userId?: string): Promi
     }], { session });
   }
 
-      createdSale = sale;
-    });
-    if (!createdSale) throw new Error('Sale transaction did not produce a result');
-    return createdSale;
-  } finally {
-    await session.endSession();
-  }
+      return sale;
+    },
+  });
 }
 
 /**
@@ -260,7 +272,7 @@ export async function createSale(input: CreateSaleInput, userId?: string): Promi
 export async function getSales(options: SalesFilterOptions = {}) {
   await connectToDatabase();
 
-  const query: any = { status: 'CONFIRMED' };
+  const query: mongoose.QueryFilter<ISale> = { status: 'CONFIRMED' };
 
   if (options.customerId && mongoose.Types.ObjectId.isValid(options.customerId)) {
     query.customerId = options.customerId;

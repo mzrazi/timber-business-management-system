@@ -1,8 +1,9 @@
 import { connectToDatabase } from '@/lib/db/connection';
 import InventoryItem from '@/models/InventoryItem';
-import InventoryTransaction from '@/models/InventoryTransaction';
-import Sale from '@/models/Sale';
-import Payment from '@/models/Payment';
+import InventoryTransaction, { IInventoryTransaction } from '@/models/InventoryTransaction';
+import Sale, { ISale } from '@/models/Sale';
+import Payment, { IPayment } from '@/models/Payment';
+import type { QueryFilter } from 'mongoose';
 import Customer from '@/models/Customer';
 
 /**
@@ -65,7 +66,7 @@ export async function getInventoryReport() {
 export async function getSalesReport(startDate?: string, endDate?: string) {
   await connectToDatabase();
 
-  const query: any = { status: 'CONFIRMED' };
+  const query: QueryFilter<ISale> = { status: 'CONFIRMED' };
   if (startDate || endDate) {
     query.saleDate = {};
     if (startDate) query.saleDate.$gte = new Date(startDate);
@@ -109,7 +110,7 @@ export async function getSalesReport(startDate?: string, endDate?: string) {
 export async function getPaymentsReport(startDate?: string, endDate?: string) {
   await connectToDatabase();
 
-  const query: any = {};
+  const query: QueryFilter<IPayment> = {};
   if (startDate || endDate) {
     query.paymentDate = {};
     if (startDate) query.paymentDate.$gte = new Date(startDate);
@@ -153,7 +154,7 @@ export async function getPaymentsReport(startDate?: string, endDate?: string) {
 export async function getStockMovementReport(startDate?: string, endDate?: string) {
   await connectToDatabase();
 
-  const query: any = {};
+  const query: QueryFilter<IInventoryTransaction> = {};
   if (startDate || endDate) {
     query.createdAt = {};
     if (startDate) query.createdAt.$gte = new Date(startDate);

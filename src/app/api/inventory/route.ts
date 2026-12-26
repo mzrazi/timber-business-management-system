@@ -1,3 +1,4 @@
+import { publicErrorMessage } from '@/lib/apiErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentSession } from '@/lib/auth/session';
 import { createInventoryItem, getInventoryItems } from '@/services/inventoryService';
@@ -24,10 +25,9 @@ export async function GET(request: NextRequest) {
     });
 
     return NextResponse.json({ success: true, items });
-  } catch (error: any) {
-    console.error('Inventory GET error:', error);
+  } catch (error) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to fetch inventory' },
+      { success: false, error: publicErrorMessage(error, 'Failed to fetch inventory') },
       { status: 500 }
     );
   }
@@ -65,16 +65,15 @@ export async function POST(request: NextRequest) {
       },
       { status: 201 }
     );
-  } catch (error: any) {
-    console.error('Inventory POST error:', error);
-    if (error.code === 11000) {
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000) {
       return NextResponse.json(
         { success: false, error: 'An inventory item with this item code already exists.' },
         { status: 409 }
       );
     }
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to create inventory item' },
+      { success: false, error: publicErrorMessage(error, 'Failed to create inventory item') },
       { status: 500 }
     );
   }
