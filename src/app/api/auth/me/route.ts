@@ -1,3 +1,4 @@
+import { publicErrorMessage } from '@/lib/apiErrors';
 import { NextResponse } from 'next/server';
 import { getCurrentSession } from '@/lib/auth/session';
 
@@ -8,8 +9,7 @@ export async function GET() {
       return NextResponse.json({ user: null }, { status: 401 });
     }
     return NextResponse.json({ user: session });
-  } catch (error: any) {
-    console.error('Session check error:', error);
-    return NextResponse.json({ user: null, error: error.message }, { status: 500 });
+  } catch (error) {
+    return NextResponse.json({ user: null, error: publicErrorMessage(error, 'Session check failed') }, { status: 500 });
   }
 }

@@ -16,6 +16,9 @@ export async function ensureDefaultUser() {
     if (!username || !password) {
       throw new Error('Initial business login is not configured. Set INITIAL_ADMIN_USERNAME and INITIAL_ADMIN_PASSWORD before first login.');
     }
+    if (password.length < 12 || password === 'timber_admin_2026') {
+      throw new Error('Initial password must be a new password of at least 12 characters.');
+    }
     const passwordHash = await hashPassword(password);
     await User.create({
       name: 'Timber Business Owner',

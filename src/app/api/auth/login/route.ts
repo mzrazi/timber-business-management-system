@@ -1,3 +1,4 @@
+import { publicErrorMessage } from '@/lib/apiErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/db/connection';
 import User from '@/models/User';
@@ -5,6 +6,7 @@ import { verifyPassword } from '@/lib/auth/password';
 import { createSessionToken, setSessionCookie } from '@/lib/auth/session';
 import { LoginSchema } from '@/validators/auth.schema';
 import { ensureDefaultUser } from '@/lib/auth/seed';
+import { allowLoginAttempt } from '@/lib/auth/loginThrottle';
 
 export async function POST(request: NextRequest) {
   try {
@@ -25,6 +27,10 @@ export async function POST(request: NextRequest) {
     const { username, password } = parseResult.data;
 
     await connectToDatabase();
+    if (!await allowLoginAttempt(username)) {
+      return NextResponse.json({ success: false, error: 'Too many login attempts. Try again later.' },
+        { status: 429, headers: { 'Retry-After': '900' } });
+    }
     await ensureDefaultUser();
     const user = await User.findOne({ username: username.toLowerCase() });
 
@@ -43,7 +49,8 @@ export async function POST(request: NextRequest) {
     }
 
     const isMatch = await verifyPassword(password, user.passwordHash);
-    if (!isMatch) {
+    // Accounts created by older versions may still use the published starter password.
+    if (!isMatch || password === 'timber_admin_2026') {
       return NextResponse.json(
         { success: false, error: 'Invalid username or password' },
         { status: 401 }
@@ -73,10 +80,9 @@ export async function POST(request: NextRequest) {
         role: user.role,
       },
     });
-  } catch (error: any) {
-    console.error('Login error:', error);
+  } catch (error) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Internal server error' },
+      { success: false, error: publicErrorMessage(error, 'Internal server error') },
       { status: 500 }
     );
   }

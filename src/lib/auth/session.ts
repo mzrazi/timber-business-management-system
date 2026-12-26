@@ -1,21 +1,12 @@
 import { SignJWT, jwtVerify } from 'jose';
 import { cookies } from 'next/headers';
 import { UserRole } from '@/types';
+import { getAuthSecret } from './secret';
 
 export const SESSION_COOKIE_NAME = 'timber_session';
 const SESSION_EXPIRATION = '7d'; // 7 days session
 
 // 256-bit secret key for JWT signing
-function getSecretKey(): Uint8Array {
-  const secret = process.env.AUTH_SECRET || process.env.JWT_SECRET;
-  
-  if (!secret) {
-    throw new Error('AUTH_SECRET must be configured before session authentication can be used.');
-  }
-
-  return new TextEncoder().encode(secret);
-}
-
 export interface SessionPayload {
   userId: string;
   username: string;
@@ -32,7 +23,7 @@ export async function createSessionToken(payload: SessionPayload): Promise<strin
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
     .setExpirationTime(SESSION_EXPIRATION)
-    .sign(getSecretKey());
+    .sign(getAuthSecret());
 }
 
 /**
@@ -40,7 +31,7 @@ export async function createSessionToken(payload: SessionPayload): Promise<strin
  */
 export async function verifySessionToken(token: string): Promise<SessionPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, getSecretKey(), {
+    const { payload } = await jwtVerify(token, getAuthSecret(), {
       algorithms: ['HS256'],
     });
     return payload as unknown as SessionPayload;

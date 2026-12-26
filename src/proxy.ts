@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
 import { SESSION_COOKIE_NAME } from '@/lib/auth/session';
+import { getAuthSecret } from '@/lib/auth/secret';
 
 async function isTokenValid(token: string): Promise<boolean> {
-  const secret = process.env.AUTH_SECRET || process.env.JWT_SECRET;
-  if (!secret) return false;
   try {
-    await jwtVerify(token, new TextEncoder().encode(secret), { algorithms: ['HS256'] });
+    await jwtVerify(token, getAuthSecret(), { algorithms: ['HS256'] });
     return true;
   } catch {
     return false;
@@ -23,6 +22,9 @@ export async function proxy(request: NextRequest) {
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
   const isAuthenticated = token ? await isTokenValid(token) : false;
   if (!isAuthenticated && !isAuthRoute) {
+    if (pathname.startsWith('/api/')) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
     const loginUrl = new URL('/login', request.url);
     if (pathname !== '/') loginUrl.searchParams.set('callbackUrl', pathname);
     return NextResponse.redirect(loginUrl);

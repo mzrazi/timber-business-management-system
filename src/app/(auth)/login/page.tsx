@@ -47,8 +47,7 @@ function LoginForm() {
       // Successful login
       router.push(callbackUrl);
       router.refresh();
-    } catch (err: any) {
-      console.error('Login network error:', err);
+    } catch {
       setError('A network or server error occurred. Please try again.');
       setIsLoading(false);
     }

@@ -1,3 +1,4 @@
+import { publicErrorMessage } from '@/lib/apiErrors';
 import { NextResponse } from 'next/server';
 import { clearSessionCookie } from '@/lib/auth/session';
 
@@ -8,10 +9,9 @@ export async function POST() {
       success: true,
       message: 'Logged out successfully',
     });
-  } catch (error: any) {
-    console.error('Logout error:', error);
+  } catch (error) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to log out' },
+      { success: false, error: publicErrorMessage(error, 'Failed to log out') },
       { status: 500 }
     );
   }

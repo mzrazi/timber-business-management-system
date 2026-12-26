@@ -11,28 +11,12 @@ export async function getBusinessSettings(): Promise<IBusinessSettings> {
   let settings = await BusinessSettings.findOne();
   if (!settings) {
     settings = await BusinessSettings.create({
-      businessName: 'Timber Traders',
-      tagline: 'Wholesale & Retail Timber Depot',
-      address: {
-        line1: 'Main Timber Market Road',
-        city: 'Perumbavoor',
-        state: 'Kerala',
-        stateCode: '32',
-        pincode: '683542',
-      },
-      phone: '9847000000',
-      gstin: '32AAAAA0000A1Z5',
+      businessName: 'Business profile',
+      address: { line1: '', city: '', state: 'Kerala', stateCode: '32', pincode: '' },
+      phone: '',
       invoicePrefix: 'INV-',
       nextInvoiceNumber: 1,
       defaultGstRate: 18,
-      bankDetails: {
-        bankName: 'State Bank of India',
-        accountName: 'Timber Traders',
-        accountNumber: '12345678901',
-        ifscCode: 'SBIN0001234',
-        branchName: 'Perumbavoor Branch',
-        upiId: 'timbertraders@upi',
-      },
       termsAndConditions: [
         'Goods once sold will not be taken back without prior inspection.',
         'Volume measurements are based on standard timber depot formulas.',

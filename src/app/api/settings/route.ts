@@ -1,3 +1,4 @@
+import { publicErrorMessage } from '@/lib/apiErrors';
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentSession } from '@/lib/auth/session';
 import { getBusinessSettings, updateBusinessSettings } from '@/services/settingsService';
@@ -12,10 +13,9 @@ export async function GET() {
 
     const settings = await getBusinessSettings();
     return NextResponse.json({ success: true, settings });
-  } catch (error: any) {
-    console.error('Settings GET error:', error);
+  } catch (error) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to fetch settings' },
+      { success: false, error: publicErrorMessage(error, 'Failed to fetch settings') },
       { status: 500 }
     );
   }
@@ -49,10 +49,9 @@ export async function PUT(request: NextRequest) {
       message: 'Business settings updated successfully',
       settings: updated,
     });
-  } catch (error: any) {
-    console.error('Settings PUT error:', error);
+  } catch (error) {
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to update settings' },
+      { success: false, error: publicErrorMessage(error, 'Failed to update settings') },
       { status: 500 }
     );
   }
