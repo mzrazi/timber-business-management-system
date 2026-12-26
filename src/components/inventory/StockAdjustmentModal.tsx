@@ -79,7 +79,7 @@ export function StockAdjustmentModal({
 
       onSuccess();
       onClose();
-    } catch (err: any) {
+    } catch {
       setError('Network or server error occurred.');
       setIsLoading(false);
     }

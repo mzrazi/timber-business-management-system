@@ -1,5 +1,7 @@
 'use client';
 
+import type { ApiCustomer, ApiSale, ApiPayment } from '@/types/api';
+
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
@@ -25,18 +27,17 @@ export default function CustomerDetailPage() {
   const params = useParams();
   const customerId = params.id as string;
 
-  const [customer, setCustomer] = useState<any>(null);
-  const [sales, setSales] = useState<any[]>([]);
-  const [payments, setPayments] = useState<any[]>([]);
+  const [customer, setCustomer] = useState<ApiCustomer | null>(null);
+  const [sales, setSales] = useState<ApiSale[]>([]);
+  const [payments, setPayments] = useState<ApiPayment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
   const fetchCustomerData = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
     try {
       const res = await fetch(`/api/customers/${customerId}`);
+      setError(null);
       const data = await res.json();
 
       if (!res.ok || !data.success) {
@@ -59,7 +60,7 @@ export default function CustomerDetailPage() {
         const payData = await payRes.json();
         setPayments(payData.payments || []);
       }
-    } catch (err: any) {
+    } catch {
       setError('Network error occurred.');
     } finally {
       setIsLoading(false);
@@ -67,9 +68,11 @@ export default function CustomerDetailPage() {
   }, [customerId]);
 
   useEffect(() => {
-    if (customerId) {
-      fetchCustomerData();
-    }
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active && customerId) void fetchCustomerData();
+    });
+    return () => { active = false; };
   }, [customerId, fetchCustomerData]);
 
   if (isLoading) {

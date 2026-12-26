@@ -234,7 +234,7 @@ export function RawLogCalculator() {
               <Input
                 label={`Rate (₹ ${rateUnit === 'PER_CFT' ? '/ CFT' : rateUnit === 'PER_CBM' ? '/ m³' : '/ piece'})`}
                 type="number"
-                step="50"
+                step="any"
                 min="0"
                 value={unitRate}
                 onChange={(e) => setUnitRate(e.target.value)}

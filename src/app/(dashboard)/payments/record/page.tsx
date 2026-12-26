@@ -1,5 +1,7 @@
 'use client';
 
+import type { ApiCustomer, ApiSale } from '@/types/api';
+
 import React, { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -8,13 +10,12 @@ import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { PaymentMode } from '@/types';
 import { formatCurrency } from '@/lib/utils';
+import { idempotentPost } from '@/lib/client/idempotentPost';
 import {
   ArrowLeft,
-  CreditCard,
-  CheckCircle,
+    CheckCircle,
   AlertCircle,
-  Clock,
-} from 'lucide-react';
+  } from 'lucide-react';
 
 function RecordPaymentForm() {
   const router = useRouter();
@@ -22,9 +23,9 @@ function RecordPaymentForm() {
   const preselectedCustomerId = searchParams.get('customerId') || '';
   const preselectedSaleId = searchParams.get('saleId') || '';
 
-  const [customers, setCustomers] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<ApiCustomer[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>(preselectedCustomerId);
-  const [customerSales, setCustomerSales] = useState<any[]>([]);
+  const [customerSales, setCustomerSales] = useState<ApiSale[]>([]);
   const [selectedSaleId, setSelectedSaleId] = useState<string>(preselectedSaleId);
 
   const [amount, setAmount] = useState<string>('');
@@ -50,8 +51,8 @@ function RecordPaymentForm() {
             setSelectedCustomerId(preselectedCustomerId);
           }
         }
-      } catch (err) {
-        console.error('Failed to load customers:', err);
+      } catch {
+        setError('Failed to load customers.');
       }
     }
     loadCustomers();
@@ -59,31 +60,31 @@ function RecordPaymentForm() {
 
   // Load unpaid sales for selected customer
   useEffect(() => {
+    const controller = new AbortController();
     async function loadCustomerSales() {
       if (!selectedCustomerId) {
         setCustomerSales([]);
         return;
       }
       try {
-        const res = await fetch(`/api/sales?customerId=${selectedCustomerId}`);
+        const res = await fetch(`/api/sales?customerId=${selectedCustomerId}`, { signal: controller.signal });
         if (res.ok) {
           const data = await res.json();
-          const unpaid = (data.sales || []).filter((s: any) => s.paymentStatus !== 'PAID');
+          const unpaid = ((data.sales || []) as ApiSale[]).filter((s) => s.paymentStatus !== 'PAID');
           setCustomerSales(unpaid);
 
-          if (preselectedSaleId) {
-            setSelectedSaleId(preselectedSaleId);
-            const targetSale = unpaid.find((s: any) => s._id === preselectedSaleId);
-            if (targetSale) {
-              setAmount(targetSale.balanceDueAmount.toString());
-            }
+          const targetSale = unpaid.find((s) => s._id === preselectedSaleId);
+          if (targetSale) {
+            setSelectedSaleId(targetSale._id);
+            setAmount(targetSale.balanceDueAmount.toString());
           }
         }
-      } catch (err) {
-        console.error('Failed to load customer sales:', err);
+      } catch {
+        if (!controller.signal.aborted) setError('Failed to load customer sales.');
       }
     }
     loadCustomerSales();
+    return () => controller.abort();
   }, [selectedCustomerId, preselectedSaleId]);
 
   // When selectedSaleId changes, update default amount
@@ -115,10 +116,7 @@ function RecordPaymentForm() {
     setIsLoading(true);
 
     try {
-      const res = await fetch('/api/payments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const { response: res, complete } = await idempotentPost('/api/payments', {
           customerId: selectedCustomerId,
           saleId: selectedSaleId || undefined,
           amount: amountNum,
@@ -126,19 +124,20 @@ function RecordPaymentForm() {
           paymentMode,
           referenceNumber: referenceNumber.trim() || undefined,
           notes: notes.trim() || undefined,
-        }),
-      });
+      }, 'payment');
 
       const data = await res.json();
 
       if (!res.ok || !data.success) {
+        if (res.status >= 400 && res.status < 500 && res.status !== 409) complete();
         setError(data.error || 'Failed to record payment.');
         setIsLoading(false);
         return;
       }
+      complete();
 
       router.push('/payments');
-    } catch (err: any) {
+    } catch {
       setError('Network or server error occurred.');
       setIsLoading(false);
     }
@@ -188,7 +187,12 @@ function RecordPaymentForm() {
               </label>
               <select
                 value={selectedCustomerId}
-                onChange={(e) => setSelectedCustomerId(e.target.value)}
+                onChange={(e) => {
+                  setSelectedCustomerId(e.target.value);
+                  setSelectedSaleId('');
+                  setCustomerSales([]);
+                  setAmount('');
+                }}
                 className="w-full h-11 rounded-lg border border-stone-300 bg-white px-3 text-sm text-stone-900 font-medium focus:border-emerald-700 focus:outline-none"
                 required
               >
@@ -228,7 +232,7 @@ function RecordPaymentForm() {
               <Input
                 label="Amount Received (₹)"
                 type="number"
-                step="10"
+                step="any"
                 min="1"
                 placeholder="e.g. 25000"
                 value={amount}

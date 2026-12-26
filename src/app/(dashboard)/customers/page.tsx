@@ -1,5 +1,7 @@
 'use client';
 
+import type { ApiCustomer } from '@/types/api';
+
 import React, { useState, useEffect, useCallback } from 'react';
 import { CustomerTable } from '@/components/customers/CustomerTable';
 import { CustomerModal } from '@/components/customers/CustomerModal';
@@ -8,16 +10,15 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Users, UserPlus, FileBadge, Building2 } from 'lucide-react';
 
 export default function CustomersPage() {
-  const [customers, setCustomers] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<ApiCustomer[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
   const fetchCustomers = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
     try {
       const res = await fetch('/api/customers');
+      setError(null);
       const data = await res.json();
 
       if (!res.ok || !data.success) {
@@ -27,7 +28,7 @@ export default function CustomersPage() {
       }
 
       setCustomers(data.customers || []);
-    } catch (err: any) {
+    } catch {
       setError('Network error occurred.');
     } finally {
       setIsLoading(false);
@@ -35,7 +36,11 @@ export default function CustomersPage() {
   }, []);
 
   useEffect(() => {
-    fetchCustomers();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void fetchCustomers();
+    });
+    return () => { active = false; };
   }, [fetchCustomers]);
 
   const totalCount = customers.length;

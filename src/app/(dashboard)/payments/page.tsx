@@ -1,5 +1,7 @@
 'use client';
 
+import type { ApiPayment, ApiDues, ApiCustomer } from '@/types/api';
+
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -15,32 +17,30 @@ import {
   Clock,
   CheckCircle2,
   Users,
-  FileText,
-} from 'lucide-react';
+  } from 'lucide-react';
 
 export default function PaymentsPage() {
   const [activeTab, setActiveTab] = useState<'DUES' | 'HISTORY'>('DUES');
   const [duesData, setDuesData] = useState<{
-    duesList: any[];
+    duesList: ApiDues[];
     totalReceivables: number;
     debtorCustomersCount: number;
   }>({ duesList: [], totalReceivables: 0, debtorCustomersCount: 0 });
 
-  const [payments, setPayments] = useState<any[]>([]);
+  const [payments, setPayments] = useState<ApiPayment[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [selectedCustomerForPayment, setSelectedCustomerForPayment] = useState<any | null>(null);
+  const [selectedCustomerForPayment, setSelectedCustomerForPayment] = useState<Pick<ApiCustomer, '_id' | 'name' | 'phone' | 'outstandingDue'> | null>(null);
 
   const fetchData = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
     try {
       const [duesRes, payRes] = await Promise.all([
         fetch('/api/payments/dues'),
         fetch('/api/payments'),
       ]);
+      setError(null);
 
       if (duesRes.ok) {
         const d = await duesRes.json();
@@ -51,7 +51,7 @@ export default function PaymentsPage() {
         const p = await payRes.json();
         setPayments(p.payments || []);
       }
-    } catch (err: any) {
+    } catch {
       setError('Network error occurred while fetching payment records.');
     } finally {
       setIsLoading(false);
@@ -59,7 +59,11 @@ export default function PaymentsPage() {
   }, []);
 
   useEffect(() => {
-    fetchData();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void fetchData();
+    });
+    return () => { active = false; };
   }, [fetchData]);
 
   // Filter dues

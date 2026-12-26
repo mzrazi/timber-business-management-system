@@ -1,5 +1,7 @@
 'use client';
 
+import type { ApiSale } from '@/types/api';
+
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -11,19 +13,14 @@ export default function PrintInvoicePage() {
   const router = useRouter();
   const invoiceId = params.id as string;
 
-  const [sale, setSale] = useState<any>(null);
-  const [settings, setSettings] = useState<any>(null);
+  const [sale, setSale] = useState<ApiSale | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const fetchInvoiceData = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
     try {
-      const [saleRes, settingsRes] = await Promise.all([
-        fetch(`/api/sales/${invoiceId}`),
-        fetch('/api/settings'),
-      ]);
+      const saleRes = await fetch(`/api/sales/${invoiceId}`);
+      setError(null);
 
       if (!saleRes.ok) {
         setError('Invoice not found.');
@@ -34,11 +31,7 @@ export default function PrintInvoicePage() {
       const saleData = await saleRes.json();
       setSale(saleData.sale);
 
-      if (settingsRes.ok) {
-        const settingsData = await settingsRes.json();
-        setSettings(settingsData.settings);
-      }
-    } catch (err: any) {
+    } catch {
       setError('Network error occurred.');
     } finally {
       setIsLoading(false);
@@ -46,9 +39,11 @@ export default function PrintInvoicePage() {
   }, [invoiceId]);
 
   useEffect(() => {
-    if (invoiceId) {
-      fetchInvoiceData();
-    }
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active && invoiceId) void fetchInvoiceData();
+    });
+    return () => { active = false; };
   }, [invoiceId, fetchInvoiceData]);
 
   const handlePrint = () => {
@@ -76,35 +71,13 @@ export default function PrintInvoicePage() {
   }
 
   const isIntraState = sale.taxType === 'INTRA_STATE';
-  const biz = settings || {
-    businessName: 'Timber Traders',
-    tagline: 'Wholesale & Retail Timber Depot',
-    address: {
-      line1: 'Main Timber Market Road',
-      city: 'Perumbavoor',
-      state: 'Kerala',
-      stateCode: '32',
-      pincode: '683542',
-    },
-    phone: '9847000000',
-    gstin: '32AAAAA0000A1Z5',
-    bankDetails: {
-      bankName: 'State Bank of India',
-      accountName: 'Timber Traders',
-      accountNumber: '12345678901',
-      ifscCode: 'SBIN0001234',
-      branchName: 'Perumbavoor Branch',
-      upiId: 'timbertraders@upi',
-    },
-    termsAndConditions: [
-      'Goods once sold will not be taken back without prior inspection.',
-      'Volume measurements are based on standard timber depot formulas.',
-      'Payment terms as agreed upon invoice generation.',
-    ],
-  };
+  const biz = sale.businessSnapshot;
+  if (!biz?.businessName || !biz?.gstin) {
+    return <div className="p-8 text-sm">This invoice has no verified business snapshot. Review its historical business details before printing.</div>;
+  }
 
   return (
-    <div className="min-h-screen bg-stone-200 py-6 sm:py-8 print:p-0 print:bg-white text-stone-900 font-sans">
+    <div className="invoice-print min-h-screen bg-stone-200 py-6 sm:py-8 print:p-0 print:bg-white text-stone-900 font-sans">
       {/* Print Toolbar (Hidden during actual print) */}
       <div className="max-w-4xl mx-auto px-4 mb-6 flex items-center justify-between print:hidden">
         <Button
@@ -129,7 +102,7 @@ export default function PrintInvoicePage() {
       </div>
 
       {/* Printable A4 Document Sheet */}
-      <div className="max-w-4xl mx-auto bg-white p-8 sm:p-10 rounded-2xl shadow-xl print:shadow-none print:p-6 print:rounded-none border border-stone-300 print:border-none">
+      <div className="invoice-sheet max-w-4xl mx-auto bg-white p-8 sm:p-10 rounded-2xl shadow-xl print:shadow-none print:p-6 print:rounded-none border border-stone-300 print:border-none">
         {/* Document Header */}
         <div className="border-b-2 border-stone-800 pb-4 mb-4">
           <div className="flex justify-between items-start">
@@ -219,7 +192,7 @@ export default function PrintInvoicePage() {
         </div>
 
         {/* Line Items Table */}
-        <div className="border border-stone-300 rounded-lg overflow-hidden mb-4">
+        <div className="invoice-table border border-stone-300 rounded-lg overflow-hidden mb-4">
           <table className="w-full text-left text-xs">
             <thead className="bg-stone-100 border-b border-stone-300 text-[10px] uppercase font-bold text-stone-700">
               <tr>
@@ -227,7 +200,7 @@ export default function PrintInvoicePage() {
                 <th className="px-2.5 py-2">Description of Goods</th>
                 <th className="px-2.5 py-2 text-center">HSN</th>
                 <th className="px-2.5 py-2 text-center">Qty</th>
-                <th className="px-2.5 py-2 text-right">Volume (CFT)</th>
+                <th className="px-2.5 py-2 text-right">Volume</th>
                 <th className="px-2.5 py-2 text-right">Rate</th>
                 <th className="px-2.5 py-2 text-right">Taxable Value</th>
                 {isIntraState ? (
@@ -242,7 +215,7 @@ export default function PrintInvoicePage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-200 text-stone-800">
-              {sale.items?.map((item: any, idx: number) => {
+              {sale.items?.map((item, idx: number) => {
                 const hsn = item.timberType === 'CUT_TIMBER' ? '4407' : '4403';
                 return (
                   <tr key={idx} className="leading-tight">
@@ -262,7 +235,7 @@ export default function PrintInvoicePage() {
                       {item.quantity}
                     </td>
                     <td className="px-2.5 py-2.5 text-right font-mono">
-                      {formatVolume(item.totalVolume, 'CFT')}
+                      {formatVolume(item.totalVolume, item.volumeUnit || 'CFT')}
                     </td>
                     <td className="px-2.5 py-2.5 text-right font-mono">
                       {formatCurrency(item.unitRate)}
@@ -389,7 +362,7 @@ export default function PrintInvoicePage() {
         </div>
 
         {/* Footer: Terms & Signature */}
-        <div className="grid grid-cols-2 gap-4 pt-3 border-t border-stone-300 text-xs">
+        <div className="invoice-terms grid grid-cols-2 gap-4 pt-3 border-t border-stone-300 text-xs">
           <div>
             <span className="font-bold text-stone-800 uppercase text-[10px] block mb-1">
               Terms & Conditions:

@@ -1,5 +1,8 @@
 'use client';
 
+import type { ApiSale, ApiPayment } from '@/types/api';
+import { paymentRecordHref } from '@/lib/client/paymentLinks';
+
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
@@ -12,11 +15,7 @@ import {
   CreditCard,
   Calendar,
   Phone,
-  FileBadge,
-  MapPin,
-  CheckCircle,
-  Clock,
-  Box,
+          Box,
   Cylinder,
   FileText,
 } from 'lucide-react';
@@ -25,16 +24,15 @@ export default function SaleDetailPage() {
   const params = useParams();
   const saleId = params.id as string;
 
-  const [sale, setSale] = useState<any>(null);
-  const [payments, setPayments] = useState<any[]>([]);
+  const [sale, setSale] = useState<ApiSale | null>(null);
+  const [payments, setPayments] = useState<ApiPayment[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const fetchSaleData = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
     try {
       const res = await fetch(`/api/sales/${saleId}`);
+      setError(null);
       const data = await res.json();
 
       if (!res.ok || !data.success) {
@@ -45,7 +43,7 @@ export default function SaleDetailPage() {
 
       setSale(data.sale);
       setPayments(data.payments || []);
-    } catch (err: any) {
+    } catch {
       setError('Network error occurred.');
     } finally {
       setIsLoading(false);
@@ -53,9 +51,11 @@ export default function SaleDetailPage() {
   }, [saleId]);
 
   useEffect(() => {
-    if (saleId) {
-      fetchSaleData();
-    }
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active && saleId) void fetchSaleData();
+    });
+    return () => { active = false; };
   }, [saleId, fetchSaleData]);
 
   if (isLoading) {
@@ -79,6 +79,8 @@ export default function SaleDetailPage() {
       </div>
     );
   }
+
+  const paymentHref = paymentRecordHref(sale._id, sale.customerId);
 
   return (
     <div className="space-y-6">
@@ -115,8 +117,8 @@ export default function SaleDetailPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          {sale.balanceDueAmount > 0 && (
-            <Link href={`/payments/record?saleId=${sale._id}&customerId=${sale.customerId}`}>
+          {sale.balanceDueAmount > 0 && paymentHref && (
+            <Link href={paymentHref}>
               <Button variant="default" size="sm" className="text-xs font-semibold">
                 <CreditCard className="w-3.5 h-3.5 mr-1" />
                 Record Payment
@@ -237,7 +239,7 @@ export default function SaleDetailPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100 text-stone-800">
-                {sale.items?.map((item: any, idx: number) => (
+                {sale.items?.map((item, idx: number) => (
                   <tr key={idx} className="hover:bg-stone-50 transition-colors">
                     <td className="px-4 py-3 font-semibold text-stone-900">
                       {item.itemDescription}
@@ -261,15 +263,15 @@ export default function SaleDetailPage() {
                       {item.quantity} pcs
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-stone-600">
-                      {formatVolume(item.unitVolume, 'CFT')}
+                      {formatVolume(item.unitVolume, item.volumeUnit || 'CFT')}
                     </td>
                     <td className="px-4 py-3 text-right font-mono font-semibold text-stone-900">
-                      {formatVolume(item.totalVolume, 'CFT')}
+                      {formatVolume(item.totalVolume, item.volumeUnit || 'CFT')}
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-stone-700">
                       {formatCurrency(item.unitRate)}{' '}
                       <span className="text-[10px] text-stone-400">
-                        {item.rateUnit === 'PER_CFT' ? '/ CFT' : '/ pc'}
+                        {item.rateUnit === 'PER_CFT' ? '/ CFT' : item.rateUnit === 'PER_CBM' ? '/ m³' : '/ pc'}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right font-mono font-medium text-stone-800">
@@ -296,8 +298,8 @@ export default function SaleDetailPage() {
             <CreditCard className="w-4 h-4 text-emerald-800" />
             <span>Payment Installments Recorded ({payments.length})</span>
           </CardTitle>
-          {sale.balanceDueAmount > 0 && (
-            <Link href={`/payments/record?saleId=${sale._id}&customerId=${sale.customerId}`}>
+          {sale.balanceDueAmount > 0 && paymentHref && (
+            <Link href={paymentHref}>
               <Button variant="outline" size="sm" className="text-xs h-7">
                 + Add Installment
               </Button>

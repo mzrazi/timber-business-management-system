@@ -1,5 +1,7 @@
 'use client';
 
+import type { ApiSale } from '@/types/api';
+
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -12,23 +14,21 @@ import {
   Calendar,
   ArrowUpRight,
   TrendingUp,
-  CreditCard,
-  Clock,
+    Clock,
   CheckCircle2,
 } from 'lucide-react';
 
 export default function SalesPage() {
-  const [sales, setSales] = useState<any[]>([]);
+  const [sales, setSales] = useState<ApiSale[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PAID' | 'PARTIALLY_PAID' | 'UNPAID'>('ALL');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const fetchSales = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
     try {
       const res = await fetch('/api/sales');
+      setError(null);
       const data = await res.json();
 
       if (!res.ok || !data.success) {
@@ -38,7 +38,7 @@ export default function SalesPage() {
       }
 
       setSales(data.sales || []);
-    } catch (err: any) {
+    } catch {
       setError('Network error occurred.');
     } finally {
       setIsLoading(false);
@@ -46,7 +46,11 @@ export default function SalesPage() {
   }, []);
 
   useEffect(() => {
-    fetchSales();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void fetchSales();
+    });
+    return () => { active = false; };
   }, [fetchSales]);
 
   // Aggregate Metrics
@@ -71,6 +75,7 @@ export default function SalesPage() {
 
   return (
     <div className="space-y-6">
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>

@@ -162,7 +162,7 @@ export function InventoryTable({ initialItems, onRefresh }: InventoryTableProps)
                 <th className="px-4 py-3">Item Code</th>
                 <th className="px-4 py-3">Wood Type</th>
                 <th className="px-4 py-3">Dimensions</th>
-                <th className="px-4 py-3 text-right">Unit CFT</th>
+                <th className="px-4 py-3 text-right">Unit Volume</th>
                 <th className="px-4 py-3 text-center">Stock Qty</th>
                 <th className="px-4 py-3 text-right">Total Volume</th>
                 <th className="px-4 py-3 text-right">Rate</th>
@@ -220,7 +220,7 @@ export function InventoryTable({ initialItems, onRefresh }: InventoryTableProps)
 
                       {/* Unit Volume */}
                       <td className="px-4 py-3 text-right font-mono text-xs text-stone-600">
-                        {item.unitVolume.toFixed(3)}
+                          {formatVolume(item.unitVolume, item.volumeUnit)}
                       </td>
 
                       {/* Stock Quantity */}

@@ -150,7 +150,7 @@ export function CutTimberCalculator() {
               <Input
                 label={`Rate (₹ ${rateUnit === 'PER_CFT' ? 'per CFT' : 'per Piece'})`}
                 type="number"
-                step="10"
+                step="any"
                 min="0"
                 value={unitRate}
                 onChange={(e) => setUnitRate(e.target.value)}

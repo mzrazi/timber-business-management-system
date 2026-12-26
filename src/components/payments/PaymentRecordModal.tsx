@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { PaymentMode } from '@/types';
 import { CreditCard, X, AlertCircle } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
+import { idempotentPost } from '@/lib/client/idempotentPost';
 
 interface PaymentRecordModalProps {
   customer: {
@@ -59,29 +60,27 @@ export function PaymentRecordModal({
     setIsLoading(true);
 
     try {
-      const res = await fetch('/api/payments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const { response: res, complete } = await idempotentPost('/api/payments', {
           customerId: customer._id,
           saleId,
           amount: amountNum,
           paymentMode,
           referenceNumber: referenceNumber.trim() || undefined,
           notes: notes.trim() || undefined,
-        }),
-      });
+      }, 'payment');
 
       const data = await res.json();
       if (!res.ok || !data.success) {
+        if (res.status >= 400 && res.status < 500 && res.status !== 409) complete();
         setError(data.error || 'Failed to record payment.');
         setIsLoading(false);
         return;
       }
+      complete();
 
       onSuccess();
       onClose();
-    } catch (err: any) {
+    } catch {
       setError('Network error occurred.');
       setIsLoading(false);
     }
@@ -141,7 +140,7 @@ export function PaymentRecordModal({
           <Input
             label="Payment Amount Received (₹)"
             type="number"
-            step="10"
+            step="any"
             min="1"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}

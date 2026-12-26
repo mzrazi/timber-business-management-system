@@ -1,5 +1,7 @@
 'use client';
 
+import type { ApiSale } from '@/types/api';
+
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -17,16 +19,15 @@ import {
 } from 'lucide-react';
 
 export default function InvoicesArchivePage() {
-  const [invoices, setInvoices] = useState<any[]>([]);
+  const [invoices, setInvoices] = useState<ApiSale[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const fetchInvoices = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
     try {
       const res = await fetch('/api/sales');
+      setError(null);
       const data = await res.json();
 
       if (!res.ok || !data.success) {
@@ -36,7 +37,7 @@ export default function InvoicesArchivePage() {
       }
 
       setInvoices(data.sales || []);
-    } catch (err: any) {
+    } catch {
       setError('Network error occurred.');
     } finally {
       setIsLoading(false);
@@ -44,7 +45,11 @@ export default function InvoicesArchivePage() {
   }, []);
 
   useEffect(() => {
-    fetchInvoices();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void fetchInvoices();
+    });
+    return () => { active = false; };
   }, [fetchInvoices]);
 
   const filtered = invoices.filter((inv) => {
@@ -64,6 +69,7 @@ export default function InvoicesArchivePage() {
 
   return (
     <div className="space-y-6">
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>

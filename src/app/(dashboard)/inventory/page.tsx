@@ -1,5 +1,7 @@
 'use client';
 
+import type { ApiInventory } from '@/types/api';
+
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { InventoryTable } from '@/components/inventory/InventoryTable';
@@ -7,17 +9,17 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Package, PlusCircle, AlertTriangle, Layers, TrendingUp } from 'lucide-react';
 import { formatVolume } from '@/lib/utils';
+import { totalInventoryVolumeCft } from '@/lib/calculations/volumeUnits';
 
 export default function InventoryPage() {
-  const [items, setItems] = useState<any[]>([]);
+  const [items, setItems] = useState<ApiInventory[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const fetchInventory = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
     try {
       const res = await fetch('/api/inventory');
+      setError(null);
       const data = await res.json();
       if (!res.ok || !data.success) {
         setError(data.error || 'Failed to load inventory.');
@@ -25,7 +27,7 @@ export default function InventoryPage() {
         return;
       }
       setItems(data.items || []);
-    } catch (err: any) {
+    } catch {
       setError('Network error occurred while fetching inventory.');
     } finally {
       setIsLoading(false);
@@ -33,13 +35,17 @@ export default function InventoryPage() {
   }, []);
 
   useEffect(() => {
-    fetchInventory();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void fetchInventory();
+    });
+    return () => { active = false; };
   }, [fetchInventory]);
 
   // Aggregate Metrics
   const totalItemsCount = items.length;
   const totalPiecesCount = items.reduce((acc, item) => acc + (item.quantity || 0), 0);
-  const totalVolumeCft = items.reduce((acc, item) => acc + (item.totalVolume || 0), 0);
+  const totalVolumeCft = totalInventoryVolumeCft(items);
   const lowStockCount = items.filter(
     (item) => item.quantity <= (item.lowStockThreshold ?? 5)
   ).length;

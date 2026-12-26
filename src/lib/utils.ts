@@ -81,12 +81,12 @@ export function numberToIndianWords(amount: number | undefined | null): string {
     return str.trim();
   }
 
-  let crore = Math.floor(rounded / 10000000);
+  const crore = Math.floor(rounded / 10000000);
   let remainder = rounded % 10000000;
-  let lakh = Math.floor(remainder / 100000);
+  const lakh = Math.floor(remainder / 100000);
   remainder = remainder % 100000;
-  let thousand = Math.floor(remainder / 1000);
-  let belowThousand = remainder % 1000;
+  const thousand = Math.floor(remainder / 1000);
+  const belowThousand = remainder % 1000;
 
   let result = '';
   if (crore > 0) {

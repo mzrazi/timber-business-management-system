@@ -1,5 +1,7 @@
 'use client';
 
+import type { ApiInventory, ApiMovement } from '@/types/api';
+
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
@@ -17,24 +19,22 @@ import {
   Calendar,
   Layers,
   Tag,
-  AlertTriangle,
-} from 'lucide-react';
+  } from 'lucide-react';
 
 export default function ItemDetailPage() {
   const params = useParams();
   const itemId = params.id as string;
 
-  const [item, setItem] = useState<any>(null);
-  const [transactions, setTransactions] = useState<any[]>([]);
+  const [item, setItem] = useState<ApiInventory | null>(null);
+  const [transactions, setTransactions] = useState<ApiMovement[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isAdjustModalOpen, setIsAdjustModalOpen] = useState(false);
 
   const fetchItemData = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
     try {
       const res = await fetch(`/api/inventory/${itemId}`);
+      setError(null);
       const data = await res.json();
 
       if (!res.ok || !data.success) {
@@ -45,7 +45,7 @@ export default function ItemDetailPage() {
 
       setItem(data.item);
       setTransactions(data.transactions || []);
-    } catch (err: any) {
+    } catch {
       setError('Network error occurred.');
     } finally {
       setIsLoading(false);
@@ -53,9 +53,11 @@ export default function ItemDetailPage() {
   }, [itemId]);
 
   useEffect(() => {
-    if (itemId) {
-      fetchItemData();
-    }
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active && itemId) void fetchItemData();
+    });
+    return () => { active = false; };
   }, [itemId, fetchItemData]);
 
   if (isLoading) {

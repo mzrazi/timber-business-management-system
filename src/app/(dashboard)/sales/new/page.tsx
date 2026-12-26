@@ -1,5 +1,7 @@
 'use client';
 
+import type { ApiCustomer, ApiInventory } from '@/types/api';
+
 import React, { useState, useEffect, useMemo, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -8,6 +10,8 @@ import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { CustomerModal } from '@/components/customers/CustomerModal';
 import { calculateLineGst, calculateInvoiceTotals } from '@/lib/calculations/gst';
+import { convertVolume } from '@/lib/calculations/volumeUnits';
+import { idempotentPost } from '@/lib/client/idempotentPost';
 import { formatCurrency, formatVolume } from '@/lib/utils';
 import { TaxType, PaymentMode } from '@/types';
 import {
@@ -19,13 +23,12 @@ import {
   Box,
   Cylinder,
   CheckCircle,
-  Info,
-} from 'lucide-react';
+  } from 'lucide-react';
 
 interface LineItemState {
   itemId: string;
   quantity: number;
-  unitRate: number;
+  unitRate: string;
   gstRatePercent: number;
 }
 
@@ -34,12 +37,12 @@ function NewSaleForm() {
   const searchParams = useSearchParams();
   const preselectedCustomerId = searchParams.get('customerId') || '';
 
-  const [customers, setCustomers] = useState<any[]>([]);
-  const [inventoryItems, setInventoryItems] = useState<any[]>([]);
+  const [customers, setCustomers] = useState<ApiCustomer[]>([]);
+  const [inventoryItems, setInventoryItems] = useState<ApiInventory[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>(preselectedCustomerId);
   const [taxType, setTaxType] = useState<TaxType>('INTRA_STATE');
   const [items, setItems] = useState<LineItemState[]>([
-    { itemId: '', quantity: 1, unitRate: 0, gstRatePercent: 18 },
+    { itemId: '', quantity: 1, unitRate: '', gstRatePercent: 18 },
   ]);
 
   const [initialPaymentAmount, setInitialPaymentAmount] = useState<string>('0');
@@ -72,8 +75,8 @@ function NewSaleForm() {
           const invData = await invRes.json();
           setInventoryItems(invData.items || []);
         }
-      } catch (err) {
-        console.error('Failed to load initial sales form data:', err);
+      } catch {
+        setError('Failed to load sales form data.');
       }
     }
     loadData();
@@ -86,20 +89,20 @@ function NewSaleForm() {
     updated[index] = {
       ...updated[index],
       itemId,
-      unitRate: inv ? inv.defaultSellingRate : 0,
+      unitRate: inv ? String(inv.defaultSellingRate) : '',
       quantity: 1,
     };
     setItems(updated);
   };
 
-  const handleItemChange = (index: number, field: keyof LineItemState, value: any) => {
+  const handleItemChange = (index: number, field: keyof LineItemState, value: string | number) => {
     const updated = [...items];
     updated[index] = { ...updated[index], [field]: value };
     setItems(updated);
   };
 
   const addItemRow = () => {
-    setItems([...items, { itemId: '', quantity: 1, unitRate: 0, gstRatePercent: 18 }]);
+    setItems([...items, { itemId: '', quantity: 1, unitRate: '', gstRatePercent: 18 }]);
   };
 
   const removeItemRow = (index: number) => {
@@ -109,9 +112,6 @@ function NewSaleForm() {
 
   // Detailed Calculation Engine for Line Items & Totals
   const calculatedData = useMemo(() => {
-    let hasStockError = false;
-    let stockErrorMessage = '';
-
     const lines = items.map((line) => {
       const inv = inventoryItems.find((i) => i._id === line.itemId);
       if (!inv || !line.itemId) {
@@ -128,20 +128,16 @@ function NewSaleForm() {
       }
 
       const isInsufficient = inv.quantity < line.quantity;
-      if (isInsufficient) {
-        hasStockError = true;
-        stockErrorMessage = `Insufficient stock for ${inv.woodType} (${inv.itemCode}). Available: ${inv.quantity}, entered: ${line.quantity}`;
-      }
 
       const totalVolume = Number((inv.unitVolume * line.quantity).toFixed(3));
 
       let taxableAmount = 0;
       if (inv.rateUnit === 'PER_CFT') {
-        taxableAmount = Number((totalVolume * line.unitRate).toFixed(2));
+        taxableAmount = Number((convertVolume(totalVolume, inv.volumeUnit || 'CFT', 'CFT') * Number(line.unitRate)).toFixed(2));
       } else if (inv.rateUnit === 'PER_PIECE') {
-        taxableAmount = Number((line.quantity * line.unitRate).toFixed(2));
+        taxableAmount = Number((line.quantity * Number(line.unitRate)).toFixed(2));
       } else if (inv.rateUnit === 'PER_CBM') {
-        taxableAmount = Number((totalVolume * line.unitRate).toFixed(2));
+        taxableAmount = Number((convertVolume(totalVolume, inv.volumeUnit || 'CFT', 'CBM') * Number(line.unitRate)).toFixed(2));
       }
 
       const lineGst = calculateLineGst({
@@ -168,6 +164,11 @@ function NewSaleForm() {
         taxableAmount: l.taxableAmount,
         gstRatePercent: l.gstRatePercent,
       }));
+    const insufficientLine = lines.find(line => line.isInsufficient && line.inv);
+    const hasStockError = Boolean(insufficientLine);
+    const stockErrorMessage = insufficientLine?.inv
+      ? `Insufficient stock for ${insufficientLine.inv.woodType} (${insufficientLine.inv.itemCode}). Available: ${insufficientLine.inv.quantity}`
+      : '';
 
     const paidNum = parseFloat(initialPaymentAmount) || 0;
     const totals = calculateInvoiceTotals({
@@ -201,7 +202,7 @@ function NewSaleForm() {
       return;
     }
 
-    const validItems = items.filter((i) => !!i.itemId && i.quantity > 0 && i.unitRate > 0);
+    const validItems = items.filter((i) => !!i.itemId && i.quantity > 0 && Number(i.unitRate) > 0);
     if (validItems.length === 0) {
       setError('Please add at least one valid timber item with quantity and selling rate.');
       return;
@@ -220,7 +221,7 @@ function NewSaleForm() {
       items: validItems.map((i) => ({
         itemId: i.itemId,
         quantity: i.quantity,
-        unitRate: i.unitRate,
+        unitRate: Number(i.unitRate),
         gstRatePercent: i.gstRatePercent,
       })),
       initialPaymentAmount: parseFloat(initialPaymentAmount) || 0,
@@ -230,23 +231,21 @@ function NewSaleForm() {
     };
 
     try {
-      const res = await fetch('/api/sales', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      const { response: res, complete } = await idempotentPost('/api/sales', payload, 'sale');
 
       const data = await res.json();
 
       if (!res.ok || !data.success) {
+        if (res.status >= 400 && res.status < 500 && res.status !== 409) complete();
         setError(data.error || 'Failed to complete sale.');
         setIsLoading(false);
         return;
       }
+      complete();
 
       // Redirect to the created sale details & invoice
       router.push(`/sales/${data.sale._id}`);
-    } catch (err: any) {
+    } catch {
       setError('Network or server error occurred.');
       setIsLoading(false);
     }
@@ -445,13 +444,13 @@ function NewSaleForm() {
                     {/* Rate */}
                     <div className="sm:col-span-3">
                       <Input
-                        label={`Rate (₹ ${inv?.rateUnit === 'PER_CFT' ? '/ CFT' : inv?.rateUnit === 'PER_PIECE' ? '/ pc' : '/ unit'})`}
+                        label={`Rate (₹ ${inv?.rateUnit === 'PER_CFT' ? '/ CFT' : inv?.rateUnit === 'PER_PIECE' ? '/ pc' : inv?.rateUnit === 'PER_CBM' ? '/ m³' : '/ unit'})`}
                         type="number"
-                        step="10"
-                        min="1"
+                        step="any"
+                        min="0"
                         value={line.unitRate}
                         onChange={(e) =>
-                          handleItemChange(index, 'unitRate', parseFloat(e.target.value) || 0)
+                          handleItemChange(index, 'unitRate', e.target.value)
                         }
                         className="h-10 text-xs"
                         required
@@ -484,7 +483,7 @@ function NewSaleForm() {
                           <Cylinder className="w-3.5 h-3.5 text-amber-800" />
                         )}
                         <span className="font-mono">
-                          {formatVolume(calc.totalVolume, 'CFT')} ({calc.unitVolume.toFixed(3)} CFT/pc)
+                          {formatVolume(calc.totalVolume, inv.volumeUnit || 'CFT')} ({calc.unitVolume.toFixed(3)} {inv.volumeUnit || 'CFT'}/pc)
                         </span>
                         <span>•</span>
                         <span className={calc.isInsufficient ? 'text-red-700 font-bold' : 'text-stone-500'}>
@@ -540,7 +539,7 @@ function NewSaleForm() {
                   </div>
                   <Input
                     type="number"
-                    step="10"
+                    step="any"
                     min="0"
                     value={initialPaymentAmount}
                     onChange={(e) => setInitialPaymentAmount(e.target.value)}

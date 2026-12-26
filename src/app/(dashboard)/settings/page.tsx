@@ -15,34 +15,34 @@ import {
 } from 'lucide-react';
 
 export default function SettingsPage() {
-  const [businessName, setBusinessName] = useState('Timber Traders');
+  const [businessName, setBusinessName] = useState('');
   const [tradeName, setTradeName] = useState('');
   const [tagline, setTagline] = useState('Wholesale & Retail Timber Depot');
-  const [phone, setPhone] = useState('9847000000');
+  const [phone, setPhone] = useState('');
   const [alternatePhone, setAlternatePhone] = useState('');
   const [email, setEmail] = useState('');
 
   // Address
-  const [line1, setLine1] = useState('Main Timber Market Road');
+  const [line1, setLine1] = useState('');
   const [line2, setLine2] = useState('');
-  const [city, setCity] = useState('Perumbavoor');
+  const [city, setCity] = useState('');
   const [state, setState] = useState('Kerala');
   const [stateCode, setStateCode] = useState('32');
-  const [pincode, setPincode] = useState('683542');
+  const [pincode, setPincode] = useState('');
 
   // Tax & Invoice
-  const [gstin, setGstin] = useState('32AAAAA0000A1Z5');
+  const [gstin, setGstin] = useState('');
   const [pan, setPan] = useState('');
   const [invoicePrefix, setInvoicePrefix] = useState('INV-');
   const [defaultGstRate, setDefaultGstRate] = useState<number>(18);
 
   // Bank & UPI
-  const [bankName, setBankName] = useState('State Bank of India');
-  const [accountName, setAccountName] = useState('Timber Traders');
-  const [accountNumber, setAccountNumber] = useState('12345678901');
-  const [ifscCode, setIfscCode] = useState('SBIN0001234');
-  const [branchName, setBranchName] = useState('Perumbavoor Branch');
-  const [upiId, setUpiId] = useState('timbertraders@upi');
+  const [bankName, setBankName] = useState('');
+  const [accountName, setAccountName] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [ifscCode, setIfscCode] = useState('');
+  const [branchName, setBranchName] = useState('');
+  const [upiId, setUpiId] = useState('');
 
   const [terms, setTerms] = useState<string>(
     'Goods once sold will not be taken back without prior inspection.\nVolume measurements are based on standard timber depot formulas.\nPayment terms as agreed upon invoice generation.'
@@ -150,14 +150,15 @@ export default function SettingsPage() {
       const data = await res.json();
 
       if (!res.ok || !data.success) {
-        setError(data.error || 'Failed to update business settings.');
+        const details = Object.values(data.details ?? {}).flat().filter((value): value is string => typeof value === 'string');
+        setError(details.join(' ') || data.error || 'Failed to update business settings.');
         setIsLoading(false);
         return;
       }
 
       setSuccessMessage('Business profile and invoice settings saved successfully.');
       setIsLoading(false);
-    } catch (err: any) {
+    } catch {
       setError('Network error occurred.');
       setIsLoading(false);
     }
@@ -195,6 +196,16 @@ export default function SettingsPage() {
         <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs flex items-start gap-2">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {(gstin === '32AAAAA0000A1Z5' || accountNumber === '12345678901' || upiId === 'timbertraders@upi') && (
+        <div role="alert" className="p-4 bg-amber-50 border border-amber-200 text-amber-900 rounded-xl text-sm space-y-1">
+          <p className="font-semibold">Sample details need updating before creating invoices.</p>
+          {gstin === '32AAAAA0000A1Z5' && <p>Replace the sample GSTIN with your registered business GSTIN.</p>}
+          {(accountNumber === '12345678901' || upiId === 'timbertraders@upi') && (
+            <p>Clear or replace the sample bank account and UPI details, then save.</p>
+          )}
         </div>
       )}
 

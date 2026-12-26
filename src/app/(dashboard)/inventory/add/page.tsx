@@ -1,14 +1,16 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
+import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { calculateCutTimberVolume } from '@/lib/calculations/cutTimber';
 import { calculateRawLogVolume } from '@/lib/calculations/rawLogs';
+import type { CreateInventoryItemInput } from '@/validators/inventory.schema';
 import { formatVolume } from '@/lib/utils';
+import { resolveStockCode } from '@/lib/client/stockCode';
 import { TimberType, RateUnit } from '@/types';
 import { ArrowLeft, Box, Cylinder, PlusCircle, AlertCircle, Info } from 'lucide-react';
 
@@ -47,7 +49,7 @@ export default function AddInventoryPage() {
   const [defaultSellingRate, setDefaultSellingRate] = useState<string>('1850');
   const [rateUnit, setRateUnit] = useState<RateUnit>('PER_CFT');
   const [purchaseCost, setPurchaseCost] = useState<string>('');
-  const [itemCode, setItemCode] = useState<string>('');
+  const [itemCodeOverride, setItemCodeOverride] = useState<string | null>(null);
   const [location, setLocation] = useState<string>('Shed A');
   const [lowStockThreshold, setLowStockThreshold] = useState<string>('5');
 
@@ -57,7 +59,7 @@ export default function AddInventoryPage() {
   const finalWoodType = woodTypeSelect === 'Other' ? customWoodType : woodTypeSelect;
 
   // Auto-generate SKU / Item Code when inputs change
-  useEffect(() => {
+  const generatedItemCode = useMemo(() => {
     const woodSlug = finalWoodType
       .replace(/\s*\(.*?\)\s*/g, '')
       .trim()
@@ -68,12 +70,12 @@ export default function AddInventoryPage() {
       const t = parseFloat(thickness) || 0;
       const w = parseFloat(width) || 0;
       const l = parseFloat(length) || 0;
-      setItemCode(`CT-${woodSlug}-${t}x${w}x${l}`);
+      return `CT-${woodSlug}-${t}x${w}x${l}`;
     } else {
       const dim = parseFloat(dimensionValue) || 0;
       const l = parseFloat(logLength) || 0;
       const typeLabel = dimensionType === 'GIRTH' ? 'G' : 'D';
-      setItemCode(`RL-${woodSlug}-${typeLabel}${dim}x${l}`);
+      return `RL-${woodSlug}-${typeLabel}${dim}x${l}`;
     }
   }, [
     timberType,
@@ -85,6 +87,7 @@ export default function AddInventoryPage() {
     dimensionType,
     logLength,
   ]);
+  const itemCode = resolveStockCode(generatedItemCode, itemCodeOverride);
 
   // Live Unit Volume calculation
   const volumeCalculation = useMemo(() => {
@@ -115,9 +118,9 @@ export default function AddInventoryPage() {
         formula: 'HOPPUS_QUARTER_GIRTH',
       });
       return {
-        unitVolume: res.unitVolumeCft,
-        totalVolume: res.totalVolumeCft,
-        unit: 'CFT' as const,
+        unitVolume: res.unitVolumeCbm,
+        totalVolume: res.totalVolumeCbm,
+        unit: 'CBM' as const,
       };
     }
   }, [
@@ -142,6 +145,12 @@ export default function AddInventoryPage() {
       return;
     }
 
+    const dimensions = timberType === 'CUT_TIMBER' ? [thickness, width, length] : [dimensionValue, logLength];
+    if (dimensions.some(value => !Number.isFinite(Number(value)) || Number(value) <= 0)) {
+      setError('All dimensions must be greater than zero.');
+      return;
+    }
+
     if (!itemCode.trim()) {
       setError('Item code / SKU is required.');
       return;
@@ -157,7 +166,7 @@ export default function AddInventoryPage() {
     const purchaseCostNum = purchaseCost ? parseFloat(purchaseCost) : undefined;
     const thresholdNum = parseInt(lowStockThreshold, 10) || 5;
 
-    let payload: any = {
+    const payload: CreateInventoryItemInput = {
       itemCode: itemCode.trim().toUpperCase(),
       timberType,
       woodType: finalWoodType.trim(),
@@ -213,7 +222,7 @@ export default function AddInventoryPage() {
 
       router.push('/inventory');
       router.refresh();
-    } catch (err: any) {
+    } catch {
       setError('Network or server error occurred.');
       setIsLoading(false);
     }
@@ -258,7 +267,7 @@ export default function AddInventoryPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 type="button"
-                onClick={() => setTimberType('CUT_TIMBER')}
+                onClick={() => { setTimberType('CUT_TIMBER'); setRateUnit('PER_CFT'); }}
                 className={`p-4 rounded-xl border-2 flex items-center gap-3 cursor-pointer text-left transition-all ${
                   timberType === 'CUT_TIMBER'
                     ? 'border-emerald-800 bg-emerald-50/50 text-emerald-950 shadow-xs'
@@ -282,7 +291,7 @@ export default function AddInventoryPage() {
 
               <button
                 type="button"
-                onClick={() => setTimberType('RAW_LOG')}
+                onClick={() => { setTimberType('RAW_LOG'); setRateUnit('PER_CBM'); }}
                 className={`p-4 rounded-xl border-2 flex items-center gap-3 cursor-pointer text-left transition-all ${
                   timberType === 'RAW_LOG'
                     ? 'border-emerald-800 bg-emerald-50/50 text-emerald-950 shadow-xs'
@@ -364,7 +373,7 @@ export default function AddInventoryPage() {
                   <Input
                     label="Thickness (Inches)"
                     type="number"
-                    step="0.25"
+                    step="any"
                     min="0.1"
                     value={thickness}
                     onChange={(e) => setThickness(e.target.value)}
@@ -373,7 +382,7 @@ export default function AddInventoryPage() {
                   <Input
                     label="Width (Inches)"
                     type="number"
-                    step="0.25"
+                    step="any"
                     min="0.1"
                     value={width}
                     onChange={(e) => setWidth(e.target.value)}
@@ -382,7 +391,7 @@ export default function AddInventoryPage() {
                   <Input
                     label="Length (Feet)"
                     type="number"
-                    step="0.5"
+                    step="any"
                     min="0.5"
                     value={length}
                     onChange={(e) => setLength(e.target.value)}
@@ -424,7 +433,7 @@ export default function AddInventoryPage() {
                     <div className="flex gap-2">
                       <Input
                         type="number"
-                        step="0.5"
+                        step="any"
                         min="0.5"
                         value={dimensionValue}
                         onChange={(e) => setDimensionValue(e.target.value)}
@@ -447,7 +456,7 @@ export default function AddInventoryPage() {
                     <div className="flex gap-2">
                       <Input
                         type="number"
-                        step="0.5"
+                        step="any"
                         min="0.5"
                         value={logLength}
                         onChange={(e) => setLogLength(e.target.value)}
@@ -518,7 +527,7 @@ export default function AddInventoryPage() {
               <Input
                 label={`Selling Rate (₹ ${rateUnit === 'PER_CFT' ? 'per CFT' : rateUnit === 'PER_PIECE' ? 'per Piece' : 'per m³'})`}
                 type="number"
-                step="10"
+                step="any"
                 min="1"
                 value={defaultSellingRate}
                 onChange={(e) => setDefaultSellingRate(e.target.value)}
@@ -531,14 +540,20 @@ export default function AddInventoryPage() {
                 label="Item Code / SKU"
                 type="text"
                 value={itemCode}
-                onChange={(e) => setItemCode(e.target.value)}
+                onChange={(e) => setItemCodeOverride(e.target.value)}
+                helperText={itemCodeOverride !== null ? 'Custom code retained when dimensions change.' : 'Generated from wood and dimensions.'}
                 required
               />
+              {itemCodeOverride !== null && (
+                <button type="button" onClick={() => setItemCodeOverride(null)} className="self-center text-sm text-emerald-800 underline">
+                  Regenerate SKU
+                </button>
+              )}
 
               <Input
                 label="Purchase Cost (Optional)"
                 type="number"
-                step="10"
+                step="any"
                 min="0"
                 placeholder="Optional"
                 value={purchaseCost}

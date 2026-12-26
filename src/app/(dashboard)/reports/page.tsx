@@ -1,5 +1,7 @@
 'use client';
 
+import type { ApiReport } from '@/types/api';
+
 import React, { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
@@ -10,12 +12,9 @@ import {
   ShoppingCart,
   CreditCard,
   Layers,
-  Calendar,
-  Filter,
+    Filter,
   RefreshCw,
-  Box,
-  Cylinder,
-} from 'lucide-react';
+    } from 'lucide-react';
 
 type ReportType = 'INVENTORY' | 'SALES' | 'PAYMENTS' | 'MOVEMENT';
 
@@ -24,7 +23,7 @@ export default function ReportsPage() {
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
 
-  const [reportData, setReportData] = useState<any>(null);
+  const [reportData, setReportData] = useState<ApiReport | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,7 +47,7 @@ export default function ReportsPage() {
       }
 
       setReportData(data.data);
-    } catch (err: any) {
+    } catch {
       setError('Network error occurred.');
     } finally {
       setIsLoading(false);
@@ -56,7 +55,11 @@ export default function ReportsPage() {
   }, [activeReport, startDate, endDate]);
 
   useEffect(() => {
-    fetchReport();
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void fetchReport();
+    });
+    return () => { active = false; };
   }, [fetchReport]);
 
   const handleQuickDateFilter = (preset: 'TODAY' | 'MONTH' | 'ALL') => {
@@ -277,7 +280,7 @@ export default function ReportsPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-stone-100 text-stone-800">
-                        {reportData.woodTypeBreakdown?.map((wt: any, idx: number) => (
+                        {reportData.woodTypeBreakdown?.map((wt, idx: number) => (
                           <tr key={idx} className="hover:bg-stone-50">
                             <td className="px-4 py-3 font-semibold text-stone-900">
                               {wt.woodType}
@@ -375,7 +378,7 @@ export default function ReportsPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-stone-100 text-stone-800">
-                        {reportData.sales?.map((s: any) => (
+                        {reportData.sales?.map((s) => (
                           <tr key={s._id} className="hover:bg-stone-50">
                             <td className="px-4 py-2.5 font-mono font-bold">{s.invoiceNumber}</td>
                             <td className="px-4 py-2.5 text-stone-600">{formatDate(s.saleDate)}</td>
@@ -418,7 +421,7 @@ export default function ReportsPage() {
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="p-4 pt-1 space-y-1.5 text-xs">
-                    {reportData.modeBreakdown?.map((m: any, idx: number) => (
+                    {reportData.modeBreakdown?.map((m, idx: number) => (
                       <div key={idx} className="flex justify-between items-center py-1 border-b border-stone-100 last:border-none">
                         <span className="font-semibold text-stone-700">{m.mode}</span>
                         <span className="font-mono font-bold text-emerald-800">{formatCurrency(m.amount)}</span>
@@ -449,7 +452,7 @@ export default function ReportsPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-stone-100 text-stone-800">
-                        {reportData.payments?.map((p: any) => (
+                        {reportData.payments?.map((p) => (
                           <tr key={p._id} className="hover:bg-stone-50">
                             <td className="px-4 py-2.5 font-mono font-bold">{p.paymentNumber}</td>
                             <td className="px-4 py-2.5 text-stone-600">{formatDate(p.paymentDate)}</td>
@@ -528,7 +531,7 @@ export default function ReportsPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-stone-100 text-stone-800">
-                        {reportData.transactions?.map((tx: any) => (
+                        {reportData.transactions?.map((tx) => (
                           <tr key={tx._id} className="hover:bg-stone-50">
                             <td className="px-4 py-2.5 text-stone-600 whitespace-nowrap">
                               {formatDate(tx.createdAt)}
