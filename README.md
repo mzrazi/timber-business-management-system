@@ -72,8 +72,20 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 npm run dev
 ```
 
+Sales, stock changes and payments require a MongoDB replica set. For local development,
+the app can start its dedicated replica set from `.local/mongodb` on port 27028.
+Set `MONGOD_BINARY` to the executable if `mongod` is not on PATH.
+To copy an existing local database into a fresh dedicated replica set, run
+`node --env-file=.env.local scripts/local-mongo.mjs --copy-from-current` once
+while the original URI is in `.env.local`. Then point `MONGODB_URI` to
+`mongodb://127.0.0.1:27028/timber_db?replicaSet=timber_local&directConnection=true`.
+The original database remains unchanged. The copy is a one-time snapshot.
+The development command starts the dedicated server when this URI is configured.
+
 ### 4. Initial Business Login
 On the first login, the app creates the shared account from `INITIAL_ADMIN_USERNAME` and `INITIAL_ADMIN_PASSWORD`. Once created, remove those two values from the runtime environment.
+
+Accounts using the old published starter password cannot sign in. To rotate an existing account, set `RESET_ADMIN_USERNAME` and `RESET_ADMIN_PASSWORD` in a private local environment file alongside `MONGODB_URI`, then run `node --env-file=.env.local scripts/reset-business-login.mjs`. Remove the reset values afterward. Rotate `AUTH_SECRET` to invalidate existing sessions if the old account was exposed.
 
 ---
 
@@ -83,9 +95,14 @@ On the first login, the app creates the shared account from `INITIAL_ADMIN_USERN
 # Run all Vitest unit test suites
 npm test
 
+# Run database integration tests with a temporary local replica set
+npm run test:integration
+
 # Run TypeScript typecheck
 npx tsc --noEmit
 
 # Build production bundle
 npm run build
 ```
+
+Integration tests require MongoDB Community's `mongod` on PATH or the `MONGOD_BINARY` environment variable pointing to its executable. The runner creates a temporary database on loopback and removes its own files after the run.
